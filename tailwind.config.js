@@ -55,9 +55,6 @@ export default {
       addBase({
         ':root': { ...palette('value'), colorScheme: 'dark' },
         ':root[data-theme="light"]': light,
-        '@media (prefers-color-scheme: light)': {
-          ':root:not([data-theme="dark"])': light,
-        },
       });
     },
   ],

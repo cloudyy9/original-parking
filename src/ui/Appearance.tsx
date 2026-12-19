@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { cx } from './primitives';
 
 const key = 'parking.appearance';
-const choices = ['system', 'light', 'dark'] as const;
+const choices = ['light', 'dark'] as const;
 type Theme = (typeof choices)[number];
 
 function current(): Theme {
   const theme = document.documentElement.dataset.theme;
-  return theme === 'dark' || theme === 'light' ? theme : 'system';
+  return theme === 'light' ? 'light' : 'dark';
 }
 
 export function Appearance() {
@@ -16,7 +16,7 @@ export function Appearance() {
     function sync() { setTheme(current()); }
     function storage(event: StorageEvent) {
       if (event.key !== key && event.key !== null) return;
-      document.documentElement.dataset.theme = event.newValue ?? 'system';
+      document.documentElement.dataset.theme = event.newValue === 'light' ? 'light' : 'dark';
       sync();
     }
     window.addEventListener('parking-theme', sync);
@@ -44,7 +44,7 @@ export function Appearance() {
           key={value}
           type="button"
           aria-pressed={theme === value}
-          title={value === 'system' ? 'Follow your device appearance' : 'Use ' + value + ' mode'}
+          title={'Use ' + value + ' mode'}
           onClick={() => choose(value)}
           className={cx(
             'min-h-10 flex-1 rounded-sm px-2 text-caption font-medium capitalize',

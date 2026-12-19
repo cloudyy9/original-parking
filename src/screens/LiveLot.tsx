@@ -37,10 +37,14 @@ function Metric({
 }
 
 export function LiveLot() {
-  const { now, lot, zones, stamps, status } = useStore();
+  const { now, lot, zones, stamps, status, report } = useStore();
   const today = midnight(now);
-  const { events, message, partial, ready } = useTraffic(monday(now) - 7 * DAY, today + DAY);
-  const stats = useMemo(() => summarize(events, now), [events, now]);
+  const { events, message, partial, ready, summary } = useTraffic(
+    monday(now) - 7 * DAY,
+    today + DAY,
+  );
+  const computed = useMemo(() => summarize(events, now), [events, now]);
+  const stats = summary ? { ...computed, weekly: summary.weekly } : computed;
   const available = ready || partial;
   const count = (n: number) => (available ? n : undefined);
   const { peak, longest } = stats;
@@ -76,7 +80,9 @@ export function LiveLot() {
       'Total cars currently inside',
       inside,
       lot
-        ? 'Live sensor total'
+        ? report
+          ? 'Zone snapshot'
+          : 'Live sensor total'
         : inside !== undefined
           ? 'Gate estimate · ' + stats.open + ' linked open'
           : 'Awaiting readings',
@@ -158,6 +164,11 @@ export function LiveLot() {
                         ? 'No recent activity'
                         : 'Activity unavailable'}
                 </div>
+                {gate && event.bayId && (
+                  <p className="text-caption">
+                    {event.bayId} · {event.status}
+                  </p>
+                )}
                 {ts && (
                   <time
                     className="tabular text-caption text-textMuted"
@@ -169,7 +180,9 @@ export function LiveLot() {
               </div>
               <div className="sm:text-right">
                 <span className={cx('text-caption', z ? 'text-success' : 'text-textMuted')}>
-                  {z ? 'Online · ' + z.free + ' free' : 'No live sensor reading'}
+                  {z
+                    ? (report ? 'Snapshot · ' : 'Online · ') + z.free + ' free'
+                    : 'No live sensor reading'}
                 </span>
                 {z && (
                   <div className="text-caption text-textMuted">
@@ -202,7 +215,9 @@ export function LiveLot() {
         <Card>
           <SectionTitle>Peak windows this week</SectionTitle>
           <p className="mb-4 text-caption text-textMuted">
-            Entries and exits combined by hour since Monday.
+            {summary
+              ? 'Supplied weekly averages · entries and exits'
+              : 'Entries and exits combined by hour since Monday.'}
           </p>
           {groups.map((group, i) => {
             const p = stats.weekly[i];
@@ -214,7 +229,8 @@ export function LiveLot() {
                   <strong>{group}</strong>
                   {p ? (
                     <span className="tabular">
-                      {windowLabel(p.hour)} · {volume} movements
+                      {windowLabel(p.hour)} ·{' '}
+                      {summary ? p.entries + ' in · ' + p.exits + ' out' : volume + ' movements'}
                     </span>
                   ) : (
                     <span className="text-textMuted">

@@ -14,7 +14,7 @@ Run `npm test`, `npm run lint` and `npm run build` before release.
 
 ## Live data contract
 
-Check the Firebase project in `src/api/firebase.ts` before deployment.
+Parking reads use hostel-parking-f11f3 in src/api/site.ts. Accounts, calendar and notifications retain the existing project in src/api/firebase.ts.
 The supplied rules allow public writes to several paths. Do not deploy them
 as production security rules. Demo role switching is a local UI preview
 and does not grant Firebase credentials.
@@ -53,3 +53,24 @@ neither is available, the gate estimate takes the larger of zero, today's
 net movement and linked sessions still open within the query window. Missing
 exits or older arrivals can affect this estimate. Partial bridge data alone
 does not provide a current vehicle count.
+
+## KKTTF dated report
+
+Run `npm run seed:day` for an offline validation of 19 December 2026 MYT.
+Use `npm run seed:day -- --apply` to create the report only if absent, or
+`npm run seed:day -- --verify` for read-only comparison with Firebase.
+The REST client requires permitted reads and writes. It does not change rules.
+Conflicting existing records cause verification to fail without overwriting them.
+
+The single conditional write targets
+`/gate_events/by_day/kkttf-pfi2/2026-12-19`. This branch is outside the
+lot record replaced by controllers. It has no top-level timestamp, so it
+does not enter the indexed sensor query. The included 136 events already
+contain the latest zone events and eight matched stays. The opening
+occupancy is 47. The 15:00 bucket covers through 15:59 MYT.
+
+LiveLot reads the dated report only on the matching Malaysia day, after
+its cutoff, when no fresh lot or bridge reading is available. Current-day
+sensor traffic takes priority over report events. Reports are labelled,
+never added to sensor counts, and never used for availability alerts.
+Weekly averages are supplied reference values, including Sunday.

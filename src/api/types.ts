@@ -1,5 +1,5 @@
 export type Direction = 'in' | 'out';
-export type Source = 'sensor' | 'manual';
+export type Source = 'sensor' | 'manual' | 'snapshot';
 
 export interface ParkingEvent {
   id: string;
@@ -7,6 +7,8 @@ export interface ParkingEvent {
   direction: Direction;
   gate: string;
   zone?: string;
+  bayId?: string;
+  status?: string;
   sessionId?: string;
   entryTimestamp?: number;
   source: Source;

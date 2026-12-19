@@ -20,7 +20,7 @@ function LiveStatus() {
 }
 
 function Router() {
-  const { lot } = useStore();
+  const { lot, report } = useStore();
   const { canPage, role } = useAuth();
   const [screen, setScreen] = useState<ScreenId>('gate');
 
@@ -36,7 +36,7 @@ function Router() {
   useOccupancyNotifier(
     lot?.free,
     lot?.capacity,
-    role === 'student' || role === 'visitor' || role === 'officer'
+    !report && (role === 'student' || role === 'visitor' || role === 'officer')
   );
 
   const body = (() => {

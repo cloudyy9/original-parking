@@ -86,6 +86,8 @@ export function readEvents(raw: unknown, start: number, end = start + DAY): Park
       zone: zoneIds.includes(row.zone ?? row.zoneId) ? (row.zone ?? row.zoneId) : undefined,
       sessionId: typeof row.sessionId === 'string' ? row.sessionId.trim() : undefined,
       entryTimestamp: Number.isSafeInteger(row.entryTimestamp) ? row.entryTimestamp : undefined,
+      bayId: typeof row.bayId === 'string' ? row.bayId : undefined,
+      status: typeof row.status === 'string' ? row.status : undefined,
       source: 'sensor',
     });
   }

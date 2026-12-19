@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { endBefore, onValue, orderByChild, query, ref, startAt } from 'firebase/database';
-import { db } from './firebase';
+import { initializeApp } from 'firebase/app';
+import { getDatabase } from 'firebase/database';
+import { databaseURL, projectId, dayPath, dayKey } from './site';
+
+// Keep account management on its existing project. Parking uses an independent read-only client.
+const db = getDatabase(initializeApp({ projectId, databaseURL }, 'parking'));
 import {
   subscribeCalendarEvents,
   syncAddCalendarEvents,
@@ -29,12 +34,41 @@ function useFeed(path: string, start?: number, end?: number) {
   return feed?.key === key ? feed : undefined;
 }
 
+type WindowSummary = { hour: number; entries: number; exits: number };
+type Report = {
+  updatedAt: number;
+  provenance: string;
+  gate_events: unknown;
+  weekly: WindowSummary[];
+};
+function dailyReport(raw: unknown, now: number) {
+  const report=raw as Report | null;
+  if (
+    !report ||
+    typeof report.provenance !== 'string' ||
+    !Number.isSafeInteger(report.updatedAt) ||
+    report.updatedAt > now ||
+    report.updatedAt < midnight(now) ||
+    !Array.isArray(report.weekly) ||
+    report.weekly.length !== 4 ||
+    !report.weekly.every(
+      (w) =>
+        w &&
+        [w.hour, w.entries, w.exits].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+        w.hour < 24,
+    )
+  )
+    return;
+  return report;
+}
+
 function useParking() {
   const [now, setNow] = useState(Date.now);
   const [boot] = useState(now);
   const [bridge, setBridge] = useState<BridgeState | null>(null);
   const connection = useFeed('.info/connected');
   const feed = useFeed('lot');
+  const daily = useFeed(dayPath(dayKey(now)));
   const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
   useEffect(() => subscribeCalendarEvents(setCalendar), []);
   function addCalendarEvents(incoming: Omit<CalendarEvent, 'id'>[]) {
@@ -71,7 +105,7 @@ function useParking() {
     board ? { zones: board.zones, updatedAt: board.lastSeen } : feed?.value,
     now,
   );
-  const status =
+  const sensorStatus =
     !board && feed?.error
       ? 'Parking read failed'
       : !board && !connected
@@ -91,17 +125,30 @@ function useParking() {
                 : board
                   ? 'ESP32 · Live'
                   : 'Firebase · Live';
-  const current = (board || connected) && data && !data.stale ? data : undefined;
+  const live = (board || connected) && data && !data.stale ? data : undefined;
+  const report = connected && !live ? dailyReport(daily?.value, now) : undefined;
+  const current = live ?? (report && readLot(report, report.updatedAt));
+  const status = report
+    ? report.provenance +
+      ' · ' +
+      new Date(report.updatedAt).toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Kuala_Lumpur',
+        hour: '2-digit',
+        minute: '2-digit',
+      }) +
+      ' MYT'
+    : sensorStatus;
   return {
     now,
     board,
     connected,
     waiting,
     status,
+    report,
     lot: current?.lot,
     zones: current?.zones,
-    stamps: current?.stamps,
-    updatedAt: data?.ts,
+    stamps: live?.stamps,
+    updatedAt: current?.ts ?? data?.ts,
     calendar,
     addCalendarEvents,
     removeCalendarEvent,
@@ -120,7 +167,7 @@ export function useStore() {
 }
 
 export function useTraffic(selected?: number, end?: number) {
-  const { now, connected, waiting, board } = useStore();
+  const { now, connected, waiting, board, report } = useStore();
   const start = selected ?? midnight(now);
   const feed = useFeed('gate_events', start, end);
   const records = useMemo(() => readEvents(feed?.value, start, end), [feed, start, end]);
@@ -131,11 +178,27 @@ export function useTraffic(selected?: number, end?: number) {
     (!connected || !records.some((e) => e.ts >= midnight(now)))
       ? board.events.filter((e) => e.ts >= midnight(now) && e.ts <= now && e.source === 'sensor')
       : [];
-  const events = partial.length
+  const stream = partial.length
     ? [...partial, ...(connected ? records.filter((e) => e.ts < midnight(now)) : [])]
     : connected
       ? records
       : [];
+  const summary =
+    connected &&
+    feed &&
+    !feed.error &&
+    report &&
+    start <= midnight(now) &&
+    (end ?? start + DAY) > midnight(now) &&
+    !stream.some((e) => e.ts >= midnight(now))
+      ? report
+      : undefined;
+  const events = summary
+    ? readEvents(summary.gate_events, midnight(now)).map((e) => ({
+        ...e,
+        source: 'snapshot' as const,
+      }))
+    : stream;
   const message = events.length
     ? ''
     : feed?.error
@@ -149,6 +212,7 @@ export function useTraffic(selected?: number, end?: number) {
           : 'No sensor events recorded for this day.';
   return {
     events,
+    summary,
     message,
     ready: Boolean(connected && feed && !feed.error),
     partial: partial.length > 0,

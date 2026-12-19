@@ -82,7 +82,7 @@ function Traffic() {
   const today = midnight(now);
   const [selected, select] = useState<number>();
   const start = selected ?? today;
-  const { events, message, partial } = useTraffic(start);
+  const { events, message, partial } = useTraffic(start,undefined,true);
   return (
     <Card>
       <SectionTitle>Entries and exits — {dateLabel.format(start)}</SectionTitle>

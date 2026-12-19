@@ -26,6 +26,7 @@ export const NAV: NavItem[] = [
   { id: 'events', label: 'Event log', short: 'Events', icon: '≡', section: 'Operations' },
   { id: 'peaks', label: 'Peak hours', short: 'Peaks', icon: '▦', section: 'Insights' },
   { id: 'calendar', label: 'Campus calendar', short: 'Calendar', icon: '▣', section: 'Insights' },
+  { id: 'operations', label: 'Admin tools', short: 'Tools', icon: '▥', section: 'Administration' },
   { id: 'users', label: 'Users', short: 'Users', icon: '☰', section: 'Administration' },
   { id: 'access', label: 'Access control', short: 'Access', icon: '⚿', section: 'Administration' },
   { id: 'settings', label: 'Settings', short: 'Settings', icon: '⚙', section: 'Administration' },

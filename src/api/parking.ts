@@ -83,6 +83,7 @@ export function readEvents(raw: unknown, start: number, end = start + DAY): Park
       ts: row.timestamp,
       direction: row.type === 'entry' ? 'in' : 'out',
       gate: typeof row.gate === 'string' ? row.gate : '—',
+      gateId: typeof row.gateId === 'string' ? row.gateId : undefined,
       zone: zoneIds.includes(row.zone ?? row.zoneId) ? (row.zone ?? row.zoneId) : undefined,
       sessionId: typeof row.sessionId === 'string' ? row.sessionId.trim() : undefined,
       entryTimestamp: Number.isSafeInteger(row.entryTimestamp) ? row.entryTimestamp : undefined,

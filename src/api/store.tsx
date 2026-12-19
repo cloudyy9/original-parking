@@ -1,3 +1,6 @@
+import { audited } from './activity';
+import { useAuth } from '../auth/roles';
+import { diagnostics, counter } from './operations';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { endBefore, onValue, orderByChild, query, ref, startAt } from 'firebase/database';
 import { initializeApp } from 'firebase/app';
@@ -15,8 +18,8 @@ import {
 import { fetchBridgeState, isBoardOnline, type BridgeState } from './livegate';
 import { DAY, midnight, readEvents, readLot } from './parking';
 
-type Feed = { key: string; value?: unknown; error?: boolean };
-function useFeed(path: string, start?: number, end?: number) {
+type Feed = { receivedAt?: number; key: string; value?: unknown; error?: boolean };
+export function useFeed(path: string, start?: number, end?: number) {
   const key = path + ':' + start + ':' + end;
   const [feed, set] = useState<Feed>();
   useEffect(() => {
@@ -27,8 +30,13 @@ function useFeed(path: string, start?: number, end?: number) {
         : query(root, orderByChild('timestamp'), startAt(start), endBefore(end ?? start + DAY));
     return onValue(
       target,
-      (snap) => set({ key, value: snap.val() }),
-      () => set({ key, error: true }),
+      (snap) => set({ key, value: snap.val(), receivedAt: Date.now() }),
+      () =>
+        set((old) => ({
+          key,
+          error: true,
+          receivedAt: old?.key === key ? old.receivedAt : undefined,
+        })),
     );
   }, [path, key, start, end]);
   return feed?.key === key ? feed : undefined;
@@ -42,7 +50,7 @@ type Report = {
   weekly: WindowSummary[];
 };
 function dailyReport(raw: unknown, now: number) {
-  const report=raw as Report | null;
+  const report = raw as Report | null;
   if (
     !report ||
     typeof report.provenance !== 'string' ||
@@ -64,6 +72,7 @@ function dailyReport(raw: unknown, now: number) {
 
 function useParking() {
   const [now, setNow] = useState(Date.now);
+  const { account } = useAuth();
   const [boot] = useState(now);
   const [bridge, setBridge] = useState<BridgeState | null>(null);
   const connection = useFeed('.info/connected');
@@ -72,10 +81,14 @@ function useParking() {
   const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
   useEffect(() => subscribeCalendarEvents(setCalendar), []);
   function addCalendarEvents(incoming: Omit<CalendarEvent, 'id'>[]) {
-    void syncAddCalendarEvents(incoming.map((e) => ({ ...e, id: crypto.randomUUID() })));
+    void audited(
+      account.id,
+      'Add calendar events · ' + incoming.length,
+      syncAddCalendarEvents(incoming.map((e) => ({ ...e, id: crypto.randomUUID() }))),
+    );
   }
   function removeCalendarEvent(id: string) {
-    void syncRemoveCalendarEvent(id);
+    void audited(account.id, 'Remove calendar event · ' + id, syncRemoveCalendarEvent(id));
   }
 
   useEffect(() => {
@@ -85,7 +98,7 @@ function useParking() {
     async function poll() {
       const state = await fetchBridgeState();
       if (stopped) return;
-      setBridge(state);
+      setBridge((previous) => state ?? previous);
       timer = setTimeout(poll, 2000);
     }
     // Static hosting has no bridge route. Only poll when a proxy exists.
@@ -100,6 +113,8 @@ function useParking() {
 
   const board = isBoardOnline(bridge) ? bridge : null;
   const connected = connection?.value === true;
+  const health = diagnostics(feed?.value, now, connected, bridge);
+  const lastSync = feed?.receivedAt;
   const waiting = !connected && now - boot < 5000;
   const data = readLot(
     board ? { zones: board.zones, updatedAt: board.lastSeen } : feed?.value,
@@ -140,6 +155,9 @@ function useParking() {
     : sensorStatus;
   return {
     now,
+    health,
+    lastSync,
+    readError: feed?.error,
     board,
     connected,
     waiting,
@@ -166,7 +184,7 @@ export function useStore() {
   return value;
 }
 
-export function useTraffic(selected?: number, end?: number) {
+export function useTraffic(selected?: number, end?: number, mainOnly = false) {
   const { now, connected, waiting, board, report } = useStore();
   const start = selected ?? midnight(now);
   const feed = useFeed('gate_events', start, end);
@@ -193,12 +211,13 @@ export function useTraffic(selected?: number, end?: number) {
     !stream.some((e) => e.ts >= midnight(now))
       ? report
       : undefined;
-  const events = summary
+  const allEvents = summary
     ? readEvents(summary.gate_events, midnight(now)).map((e) => ({
         ...e,
         source: 'snapshot' as const,
       }))
     : stream;
+  const events = mainOnly ? allEvents.filter((e) => counter(e) === 'main') : allEvents;
   const message = events.length
     ? ''
     : feed?.error

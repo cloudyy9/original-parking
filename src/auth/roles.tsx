@@ -1,4 +1,13 @@
-import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { audited } from '../api/activity';
+import {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from 'react';
 import type { ReactNode } from 'react';
 import {
   listenToRoleGrants,
@@ -111,6 +120,7 @@ export type PageId =
   | 'calendar'
   | 'users'
   | 'access'
+  | 'operations'
   | 'settings'
   | 'profile';
 
@@ -122,6 +132,11 @@ export const PAGES: { id: PageId; label: string; note: string }[] = [
   { id: 'calendar', label: 'Campus calendar', note: 'Events feeding occupancy forecasts' },
   { id: 'users', label: 'Users', note: 'Manage staff, student, and admin role assignments' },
   { id: 'access', label: 'Access control', note: 'Which role may open which page' },
+  {
+    id: 'operations',
+    label: 'Admin tools',
+    note: 'Gate status, reports and audit logs · Admin only',
+  },
   { id: 'settings', label: 'Settings', note: 'Sensor connection and capacity' },
   { id: 'profile', label: 'Profile', note: 'Your own account — always available' },
 ];
@@ -138,6 +153,7 @@ export const DEFAULT_GRANTS: Record<RoleId, PageId[]> = {
     'calendar',
     'users',
     'access',
+    'operations',
     'settings',
     'profile',
   ],
@@ -152,7 +168,7 @@ export const LOCKED: Record<RoleId, PageId[]> = {
   visitor: ['gate', 'profile'],
   student: ['gate', 'profile'],
   officer: ['gate', 'profile'],
-  admin: ['gate', 'access', 'settings', 'profile'],
+  admin: ['gate', 'access', 'settings', 'operations', 'profile'],
 };
 
 /** A signed-in account. `id` is what the session points at, not the role. */
@@ -247,7 +263,9 @@ function normalizeGrants(raw: Record<string, string[]> | undefined): Record<Role
   const out: Record<RoleId, PageId[]> = { ...DEFAULT_GRANTS };
   (['visitor', 'student', 'officer', 'admin'] as RoleId[]).forEach((r) => {
     const incoming = Array.isArray(raw?.[r])
-      ? raw[r].filter((p): p is PageId => validPages.has(p as PageId))
+      ? raw[r].filter(
+          (p): p is PageId => validPages.has(p as PageId) && (p !== 'operations' || r === 'admin'),
+        )
       : DEFAULT_GRANTS[r];
     out[r] = [...new Set([...incoming, ...LOCKED[r]])];
   });
@@ -255,7 +273,7 @@ function normalizeGrants(raw: Record<string, string[]> | undefined): Record<Role
 }
 
 function normalizeActionGrants(
-  raw: Record<string, string[]> | undefined
+  raw: Record<string, string[]> | undefined,
 ): Record<Grantable, RoleId[]> {
   const validRoles = new Set<RoleId>(['visitor', 'student', 'officer', 'admin']);
   const incoming = Array.isArray(raw?.['calendar.edit'])
@@ -296,9 +314,7 @@ const Ctx = createContext<Auth | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [accounts, setAccounts] = useState<Account[]>(INITIAL_ACCOUNTS);
-  const [currentId, setCurrentId] = useState<string>(
-    () => readStoredSessionId() || 'acc-visitor'
-  );
+  const [currentId, setCurrentId] = useState<string>(() => readStoredSessionId() || 'acc-visitor');
   const [firebaseUser, setFirebaseUser] = useState<AuthUserSummary | null>(null);
   const [remoteAccountsLoaded, setRemoteAccountsLoaded] = useState(false);
   const [grants, setGrants] = useState<Record<RoleId, PageId[]>>(() => ({ ...DEFAULT_GRANTS }));
@@ -319,7 +335,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cleanEmail = (fbUser.email ?? '').trim().toLowerCase();
       const currentList = accountsRef.current;
       const existing = currentList.find(
-        (a) => a.authUid === fbUser.uid || (cleanEmail && a.email.toLowerCase() === cleanEmail)
+        (a) => a.authUid === fbUser.uid || (cleanEmail && a.email.toLowerCase() === cleanEmail),
       );
 
       const now = Date.now();
@@ -343,7 +359,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           authUid: fbUser.uid,
           role: nextRole,
           staff: nextStaff,
-          name: explicitName?.trim() || fbUser.displayName || existing.name || guessNameFromEmail(cleanEmail),
+          name:
+            explicitName?.trim() ||
+            fbUser.displayName ||
+            existing.name ||
+            guessNameFromEmail(cleanEmail),
           lastLoginAt: now,
         };
       } else {
@@ -373,7 +393,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveUserAccountToFirebase(resolved);
       return resolved;
     },
-    []
+    [],
   );
 
   useEffect(() => {
@@ -444,9 +464,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const account = useMemo(
     () => accounts.find((a) => a.id === currentId) ?? accounts[0],
-    [accounts, currentId]
+    [accounts, currentId],
   );
   const role = account.role;
+  const actor = account.id;
 
   const can = useCallback(
     (c: Capability) => {
@@ -455,39 +476,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? actionGrants[c as Grantable].includes(role)
         : false;
     },
-    [role, actionGrants]
+    [role, actionGrants],
   );
 
   const setActionGrant = useCallback(
     (right: Grantable, target: RoleId, allowed: boolean) => {
-      setActionGrants((prev) => {
-        const cur = prev[right];
-        const next = allowed ? [...new Set([...cur, target])] : cur.filter((r) => r !== target);
-        const updated = { ...prev, [right]: next };
-        saveRoleGrantsToFirebase(grants, updated, GRANTS_VERSION);
-        return updated;
-      });
+      if (role !== 'admin' || target === 'admin') return;
+      const cur = actionGrants[right];
+      const updated = {
+        ...actionGrants,
+        [right]: allowed ? [...new Set([...cur, target])] : cur.filter((r) => r !== target),
+      };
+      setActionGrants(updated);
+      void audited(
+        actor,
+        (allowed ? 'Grant ' : 'Revoke ') + right + ' · ' + target,
+        saveRoleGrantsToFirebase(grants, updated, GRANTS_VERSION),
+      );
     },
-    [grants]
+    [actor, role, actionGrants, grants],
   );
 
-  const canPage = useCallback((p: PageId) => grants[role].includes(p), [grants, role]);
+  const canPage = useCallback(
+    (p: PageId) => (p === 'operations' ? role === 'admin' : grants[role].includes(p)),
+    [grants, role],
+  );
 
   const setGrant = useCallback(
     (target: RoleId, page: PageId, allowed: boolean) => {
-      setGrants((prev) => {
-        if (LOCKED[target].includes(page)) return prev;
-        const cur = prev[target];
-        const next = allowed ? [...new Set([...cur, page])] : cur.filter((p) => p !== page);
-        const updated = { ...prev, [target]: next };
-        saveRoleGrantsToFirebase(updated, actionGrants, GRANTS_VERSION);
-        return updated;
-      });
+      if (role !== 'admin' || page === 'operations' || LOCKED[target].includes(page)) return;
+      const cur = grants[target];
+      const updated = {
+        ...grants,
+        [target]: allowed ? [...new Set([...cur, page])] : cur.filter((p) => p !== page),
+      };
+      setGrants(updated);
+      void audited(
+        actor,
+        (allowed ? 'Grant ' : 'Revoke ') + page + ' · ' + target,
+        saveRoleGrantsToFirebase(updated, actionGrants, GRANTS_VERSION),
+      );
     },
-    [actionGrants]
+    [actor, role, actionGrants, grants],
   );
 
-  const isLocked = useCallback((target: RoleId, page: PageId) => LOCKED[target].includes(page), []);
+  const isLocked = useCallback(
+    (target: RoleId, page: PageId) => page === 'operations' || LOCKED[target].includes(page),
+    [],
+  );
 
   const switchAccount = useCallback((id: string) => {
     if (firebaseUserRef.current) {
@@ -509,10 +545,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const updated: Account = { ...a, ...patch };
           saveUserAccountToFirebase(updated);
           return updated;
-        })
+        }),
       );
     },
-    [currentId]
+    [currentId],
   );
 
   const assignRoleByEmail = useCallback(
@@ -529,7 +565,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           staff: isStaffRole,
         };
         setAccounts((prev) => prev.map((a) => (a.id === existing.id ? updated : a)));
-        saveUserAccountToFirebase(updated);
+        void audited(
+          actor,
+          'Account ' + existing.id + ' · ' + existing.role + ' → ' + updated.role,
+          saveUserAccountToFirebase(updated, true),
+        );
         return updated;
       }
 
@@ -542,23 +582,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         createdAt: Date.now(),
       };
       setAccounts((prev) => [...prev, created]);
-      saveUserAccountToFirebase(created);
+      void audited(
+        actor,
+        'Create ' + created.id + ' · ' + created.role,
+        saveUserAccountToFirebase(created, true),
+      );
       return created;
     },
-    []
+    [actor],
   );
 
-  const updateAccountRole = useCallback((id: string, nextRole: RoleId) => {
-    const isStaffRole = nextRole === 'officer' || nextRole === 'admin';
-    setAccounts((prev) =>
-      prev.map((a) => {
-        if (a.id !== id) return a;
-        const updated: Account = { ...a, role: nextRole, staff: isStaffRole };
-        saveUserAccountToFirebase(updated);
-        return updated;
-      })
-    );
-  }, []);
+  const updateAccountRole = useCallback(
+    (id: string, nextRole: RoleId) => {
+      const isStaffRole = nextRole === 'officer' || nextRole === 'admin';
+      const old = accountsRef.current.find((a) => a.id === id);
+      if (!old) return;
+      const updated: Account = { ...old, role: nextRole, staff: isStaffRole };
+      setAccounts((prev) => prev.map((a) => (a.id === id ? updated : a)));
+      void audited(
+        actor,
+        'Account ' + id + ' · ' + old.role + ' → ' + nextRole,
+        saveUserAccountToFirebase(updated, true),
+      );
+    },
+    [actor],
+  );
 
   const signInGoogle = useCallback(
     async (portal: GooglePortal): Promise<Account> => {
@@ -574,7 +622,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authFlowInFlightRef.current = false;
       }
     },
-    [bindFirebaseAuthUser]
+    [bindFirebaseAuthUser],
   );
 
   const signOutAuth = useCallback(async () => {
@@ -589,8 +637,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextActionGrants = { ...DEFAULT_ACTION_GRANTS };
     setGrants(nextGrants);
     setActionGrants(nextActionGrants);
-    saveRoleGrantsToFirebase(nextGrants, nextActionGrants, GRANTS_VERSION);
-  }, []);
+    void audited(
+      actor,
+      'Restore default permissions',
+      saveRoleGrantsToFirebase(nextGrants, nextActionGrants, GRANTS_VERSION),
+    );
+  }, [actor]);
 
   const value: Auth = {
     account,

@@ -6,6 +6,7 @@ export interface ParkingEvent {
   ts: number;
   direction: Direction;
   gate: string;
+  gateId?: string;
   zone?: string;
   bayId?: string;
   status?: string;

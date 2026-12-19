@@ -98,7 +98,9 @@ export function listenToCalendarEvents(callback: (events: CalendarEvent[]) => vo
         return;
       }
       const list: CalendarEvent[] = Object.entries(val)
-        .filter(([, item]) => item && typeof item.title === 'string' && typeof item.start === 'string')
+        .filter(
+          ([, item]) => item && typeof item.title === 'string' && typeof item.start === 'string',
+        )
         .map(([key, item]) => ({
           id: item.id || key,
           title: item.title as string,
@@ -114,25 +116,21 @@ export function listenToCalendarEvents(callback: (events: CalendarEvent[]) => vo
     },
     (error) => {
       console.warn('[Firebase] Failed to listen to calendar:', error);
-    }
+    },
   );
 }
 
-export function addCalendarEventsToFirebase(events: CalendarEvent[]): Promise<void> {
+export async function addCalendarEventsToFirebase(events: CalendarEvent[]): Promise<void> {
   if (!events.length) return Promise.resolve();
   const patch: Record<string, CalendarEvent> = {};
   for (const event of events) {
     patch[event.id] = stripUndefined(event);
   }
-  return update(ref(db, 'calendar'), patch).catch((error) => {
-    console.warn('[Firebase] Failed to add calendar events:', error);
-  });
+  return update(ref(db, 'calendar'), patch);
 }
 
-export function removeCalendarEventFromFirebase(id: string): Promise<void> {
-  return remove(ref(db, `calendar/${id}`)).catch((error) => {
-    console.warn('[Firebase] Failed to remove calendar event:', error);
-  });
+export async function removeCalendarEventFromFirebase(id: string): Promise<void> {
+  return remove(ref(db, `calendar/${id}`));
 }
 
 /* ------------------------------------------------------------------ *
@@ -140,7 +138,7 @@ export function removeCalendarEventFromFirebase(id: string): Promise<void> {
  * ------------------------------------------------------------------ */
 
 export function listenToUserAccounts(
-  callback: (accounts: FirebaseAccountRecord[]) => void
+  callback: (accounts: FirebaseAccountRecord[]) => void,
 ): Unsubscribe {
   const accountsRef = ref(db, 'users/accounts');
   return onValue(
@@ -166,14 +164,20 @@ export function listenToUserAccounts(
     (error) => {
       callback([]);
       console.warn('[Firebase] Failed to listen to users/accounts:', error);
-    }
+    },
   );
 }
 
-export function saveUserAccountToFirebase(account: FirebaseAccountRecord): Promise<void> {
-  return set(ref(db, `users/accounts/${account.id}`), stripUndefined(account)).catch((error) => {
-    console.warn('[Firebase] Failed to save user account:', error);
-  });
+export async function saveUserAccountToFirebase(
+  account: FirebaseAccountRecord,
+  propagate = false,
+): Promise<void> {
+  const request = set(ref(db, `users/accounts/${account.id}`), stripUndefined(account));
+  return propagate
+    ? request
+    : request.catch((error) => {
+        console.warn('[Firebase] Failed to save user account:', error);
+      });
 }
 
 export function listenToRoleGrants(callback: (roles: FirebaseRolesConfig) => void): Unsubscribe {
@@ -186,25 +190,31 @@ export function listenToRoleGrants(callback: (roles: FirebaseRolesConfig) => voi
         callback({
           grantsVersion: typeof val.grantsVersion === 'number' ? val.grantsVersion : 1,
           grants: val.grants,
-          actionGrants: val.actionGrants,
+          actionGrants: {
+            'calendar.edit': val.actionGrants.calendar_edit ?? val.actionGrants['calendar.edit'],
+          },
         });
       }
     },
     (error) => {
       console.warn('[Firebase] Failed to listen to users/roles:', error);
-    }
+    },
   );
 }
 
-export function saveRoleGrantsToFirebase(
+export async function saveRoleGrantsToFirebase(
   grants: Record<string, string[]>,
   actionGrants: Record<string, string[]>,
-  grantsVersion = 2
+  grantsVersion = 2,
 ): Promise<void> {
-  return set(ref(db, 'users/roles'), stripUndefined({ grantsVersion, grants, actionGrants })).catch(
-    (error) => {
-      console.warn('[Firebase] Failed to save role grants:', error);
-    }
+  // RTDB prohibits periods in keys. Keep the capability name in the UI.
+  return set(
+    ref(db, 'users/roles'),
+    stripUndefined({
+      grantsVersion,
+      grants,
+      actionGrants: { calendar_edit: actionGrants['calendar.edit'] },
+    }),
   );
 }
 
@@ -227,9 +237,7 @@ function toAuthSummary(user: FirebaseAuthUser | null): AuthUserSummary | null {
   };
 }
 
-export function subscribeAuthState(
-  callback: (user: AuthUserSummary | null) => void
-): Unsubscribe {
+export function subscribeAuthState(callback: (user: AuthUserSummary | null) => void): Unsubscribe {
   return onAuthStateChanged(auth, (user) => {
     callback(toAuthSummary(user));
   });
@@ -237,7 +245,7 @@ export function subscribeAuthState(
 
 export async function signInWithFirebaseEmail(
   email: string,
-  password: string
+  password: string,
 ): Promise<AuthUserSummary> {
   const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
   return {
@@ -249,7 +257,7 @@ export async function signInWithFirebaseEmail(
 
 export async function signInWithFirebaseGoogle(
   requiredDomain: string,
-  roleLabel: string
+  roleLabel: string,
 ): Promise<AuthUserSummary> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({
@@ -262,7 +270,7 @@ export async function signInWithFirebaseGoogle(
   if (!cleanEmail.endsWith(`@${requiredDomain.toLowerCase()}`)) {
     await signOut(auth).catch(() => {});
     throw new Error(
-      `Only @${requiredDomain} Google accounts are allowed for ${roleLabel} sign-in.`
+      `Only @${requiredDomain} Google accounts are allowed for ${roleLabel} sign-in.`,
     );
   }
 
@@ -276,7 +284,7 @@ export async function signInWithFirebaseGoogle(
 export async function registerWithFirebaseEmail(
   name: string,
   email: string,
-  password: string
+  password: string,
 ): Promise<AuthUserSummary> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = name.trim();
@@ -348,7 +356,7 @@ export function formatFirebaseAuthError(error: unknown): string {
  * ------------------------------------------------------------------ */
 
 export function listenToNotifications(
-  callback: (items: FirebaseNotification[]) => void
+  callback: (items: FirebaseNotification[]) => void,
 ): Unsubscribe {
   const notificationsRef = ref(db, 'notifications');
   return onValue(
@@ -375,7 +383,7 @@ export function listenToNotifications(
     },
     (error) => {
       console.warn('[Firebase] Failed to listen to notifications:', error);
-    }
+    },
   );
 }
 
@@ -383,7 +391,7 @@ export function saveNotificationToFirebase(notification: FirebaseNotification): 
   return set(ref(db, `notifications/${notification.id}`), stripUndefined(notification)).catch(
     (error) => {
       console.warn('[Firebase] Failed to save notification:', error);
-    }
+    },
   );
 }
 

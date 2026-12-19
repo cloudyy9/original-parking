@@ -98,7 +98,7 @@ export function AccessControl() {
                             <span
                               className="text-[10px] leading-tight text-textFaint"
                               title={
-                                r.id === 'admin'
+                                p.id==='operations' ? 'Only Admin can use these tools.' : r.id === 'admin'
                                   ? 'Locked: an admin must always be able to reach this page and undo a mistake.'
                                   : 'Locked: every role needs one landing page.'
                               }

@@ -128,6 +128,16 @@ function validate(body) {
 function ingest(body, now) {
   state.lot = body.lot;
   state.capacity = body.capacity;
+  state.gates = {};
+  for (const key of ['main','A','B','C','D']) {
+    const gate = body.gates?.[key];
+    if (!gate) continue;
+    state.gates[key] = {};
+    for (const direction of ['entry','exit']) {
+      const online = gate[direction]?.online;
+      if (typeof online === 'boolean') state.gates[key][direction] = { online, updatedAt: now };
+    }
+  }
   state.lastSeen = now;
   state.lastUptimeMs = Number(body.uptime_ms) || 0;
 
@@ -150,6 +160,7 @@ function ingest(body, now) {
         // The dashboard's own vocabulary: 'in' / 'out'.
         direction: e.dir === 'i' ? 'in' : 'out',
         gate: e.dir === 'i' ? 'GATE-IN-01' : 'GATE-OUT-01',
+        gateId: typeof e.gateId === 'string' ? e.gateId : undefined,
         zone: typeof e.zone === 'string' ? e.zone : undefined,
         sessionId: typeof e.sessionId === 'string' ? e.sessionId : undefined,
         entryTimestamp: Number.isSafeInteger(e.entryTimestamp) ? e.entryTimestamp : undefined,
@@ -175,6 +186,7 @@ function snapshot() {
     capacity: state.capacity,
     occupied,
     free: state.capacity - occupied,
+    gates: state.gates,
     zones: state.zones,
     events: state.events,
     lastSeen: state.lastSeen,

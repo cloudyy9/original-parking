@@ -120,3 +120,53 @@ test('live zone totals take priority over mismatched lot summaries', () => {
   assert.equal(data.lot.free, 12);
   assert.equal(data.stamps.get('C'), start);
 });
+
+import { range, trafficRows, diagnostics, csv, counter } from '../src/api/operations.ts';
+test('MYT reporting boundaries include leap days and Monday through Sunday', () => {
+  const first = Date.parse('2024-02-01T00:00:00+08:00');
+  assert.deepEqual(range(first + 20 * DAY, 'Monthly'), [first, first + 29 * DAY]);
+  assert.deepEqual(range(start, 'Weekly'), [start - 5 * DAY, start + 2 * DAY]);
+  const [a, b] = range(start, 'Daily');
+  const rows = trafficRows(
+    [event(a - 1), event(a), event(a + 3600000, 'out'), event(b)],
+    a,
+    b,
+    a + 7200000,
+    'Daily',
+  );
+  assert.equal(rows.length, 3);
+  assert.deepEqual(
+    rows.map((r) => [r.entries, r.exits]),
+    [
+      [1, 0],
+      [0, 1],
+      [0, 0],
+    ],
+  );
+});
+test('main gate does not count movements at the zone counter twice', () => {
+  assert.equal(counter({ gate: 'Main Gate', zone: 'A' }), 'main');
+  assert.equal(counter({ gateId: 'A', gate: 'GATE-IN-01' }), 'A');
+  assert.equal(counter({ gate: 'Zone B' }), 'B');
+});
+test('unknown status, quiet gates, explicit offline and expired heartbeats stay distinct', () => {
+  const lot = {
+    updatedAt: start,
+    source: 'esp32',
+    gates: { main: { entry: { online: true } }, A: { exit: { online: false } } },
+  };
+  assert.equal(diagnostics({ updatedAt: start }, start, true).board, 'No telemetry');
+  const live = diagnostics(lot, start, true);
+  assert.equal(live.board, 'Online');
+  assert.deepEqual(live.alerts, ['Zone A exit · Offline']);
+  assert.equal(live.readings[0].exit, 'No telemetry');
+  assert.equal(diagnostics(lot, start + 20000, true).board, 'Heartbeat overdue');
+  assert.equal(diagnostics(lot, start + 20000, false).board, 'Unknown');
+  assert.equal(diagnostics(lot, start, false, { online: true, lastSeen: start }).board, 'Online');
+});
+test('CSV quotes multiline values and prevents spreadsheet formula execution', () => {
+  const output = csv([['a,b', 'a"b', 'x\ny', '=1+1', -3]]);
+  assert.ok(output.includes('"a,b","a""b","x\ny"'));
+  assert.ok(output.includes("'=1+1"));
+  assert.ok(output.endsWith(',-3\r\n'));
+});

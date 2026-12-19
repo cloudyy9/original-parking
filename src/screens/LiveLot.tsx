@@ -1,3 +1,4 @@
+import { counter } from '../api/operations';
 import { useMemo } from 'react';
 import { useStore, useTraffic } from '../api/store';
 import { DAY, hourlyTraffic, midnight, zoneIds, zoneNames } from '../api/parking';
@@ -43,7 +44,19 @@ export function LiveLot() {
     monday(now) - 7 * DAY,
     today + DAY,
   );
-  const computed = useMemo(() => summarize(events, now), [events, now]);
+  const computed = useMemo(() => {
+    const result = summarize(
+      events.filter((e) => counter(e) === 'main'),
+      now,
+    );
+    // A vehicle may cross multiple counters during a single visit.
+    for (const e of events) {
+      const location = counter(e);
+      const id = location === 'main' ? e.zone : location;
+      if (id && e.ts <= now && e.ts > (result.latest.get(id)?.ts ?? 0)) result.latest.set(id, e);
+    }
+    return result;
+  }, [events, now]);
   const stats = summary ? { ...computed, weekly: summary.weekly } : computed;
   const available = ready || partial;
   const count = (n: number) => (available ? n : undefined);
@@ -257,7 +270,7 @@ export function LiveLot() {
 
 export function Peaks() {
   const { now } = useStore();
-  const { events, message, partial } = useTraffic();
+  const { events, message, partial } = useTraffic(undefined, undefined, true);
   const ranked = hourlyTraffic(events, midnight(now))
     .filter((b) => b.entries + b.exits > 0)
     .sort((a, b) => b.entries + b.exits - a.entries - a.exits);

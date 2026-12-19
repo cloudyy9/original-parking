@@ -14,6 +14,7 @@ export interface BridgeState {
   occupied: number;
   free: number;
   zones: BridgeZone[];
+  gates?: unknown;
   events: ParkingEvent[];
   lastSeen: number;
   ageMs: number | null;

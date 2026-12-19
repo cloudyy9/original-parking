@@ -74,3 +74,49 @@ its cutoff, when no fresh lot or bridge reading is available. Current-day
 sensor traffic takes priority over report events. Reports are labelled,
 never added to sensor counts, and never used for availability alerts.
 Weekly averages are supplied reference values, including Sunday.
+
+## Admin tools
+
+Sign in as Admin or open Profile → Demo switcher → Admin Siti. Choose
+Admin tools in Administration (More on a phone). The demo identity is a
+preview. The navigation check is not server authorization.
+
+- **Status** reports the controller heartbeat, time of the last lot update
+  and the time this browser received the Firebase lot snapshot in MYT.
+  An old lot can be synchronized successfully. The browser receipt time
+  does not certify that a device uploaded a new reading.
+- **Reports** uses the selected Malaysia date, Monday–Sunday week or calendar
+  month. Pick Main gate or a zone. Daily rows are hourly, longer periods
+  show daily totals. CSV exports include source, location and date range.
+  A saved daily snapshot can be selected separately. Unpersisted bridge
+  traffic and snapshots never enter measured weekly or monthly totals.
+- **Audit log** retains the last 500 system transitions, administrative
+  requests and outcomes, and export requests in this browser origin.
+  Filter or download CSV before clearing site data. The app must be open
+  to observe transitions. History is local and editable. For production,
+  record trusted server-side actions in restricted append-only storage.
+
+### Gate telemetry
+
+Use device diagnostics for the main gate and parking zone entrances and
+exits. No per-bay sensors are required. In Firebase send a Unix millisecond
+timestamp at `/lot/esp32/updatedAt` or send `/lot/source` as `esp32` with
+`/lot/updatedAt`. Set `online` false for a confirmed outage. Supply
+`/lot/gates/{location}/{direction}/online` as a boolean, where location is
+`main`, `A`, `B`, `C` or `D` and direction is `entry` or `exit`. Send a
+sibling `updatedAt` heartbeat, otherwise the lot timestamp applies. With
+the local bridge, include the same `gates` object in each ingest packet.
+Only report a channel as healthy when the device can verify that status.
+Heartbeats expire after 20 seconds. Missing fields show no telemetry.
+In-app alerts clear when current healthy readings return.
+
+Set `gateId` on each gate event to the physical counter location. Legacy
+events default to main unless their gate label identifies a zone. The
+`zoneId` field may describe a destination, not the sensor. The main and
+zone counters are never summed together. Store movements in Firebase
+to retain them for reporting.
+
+The management database uses `users/roles/actionGrants/calendar_edit` for
+the `calendar.edit` permission because Firebase keys cannot contain periods.
+The app maps the key on read and write. No rules or records are migrated
+automatically.

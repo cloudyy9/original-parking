@@ -11,12 +11,17 @@ import { Users } from './screens/Users';
 import { AccessControl } from './screens/AccessControl';
 import { CampusCalendar } from './screens/CampusCalendar';
 import { Profile } from './screens/Profile';
+import { Alerts, Operations, SystemActivity } from './screens/Operations';
 import { Settings } from './screens/Settings';
 import { Empty } from './ui/primitives';
 
 function LiveStatus() {
   const { status } = useStore();
-  return <span role="status" className="text-caption text-textMuted">{status}</span>;
+  return (
+    <span role="status" className="text-caption text-textMuted">
+      {status}
+    </span>
+  );
 }
 
 function Router() {
@@ -36,7 +41,7 @@ function Router() {
   useOccupancyNotifier(
     lot?.free,
     lot?.capacity,
-    !report && (role === 'student' || role === 'visitor' || role === 'officer')
+    !report && (role === 'student' || role === 'visitor' || role === 'officer'),
   );
 
   const body = (() => {
@@ -60,6 +65,8 @@ function Router() {
         return <AccessControl />;
       case 'profile':
         return <Profile />;
+      case 'operations':
+        return <Operations />;
       case 'settings':
         return <Settings />;
       default:
@@ -69,6 +76,10 @@ function Router() {
 
   return (
     <AppShell screen={screen} onNavigate={setScreen} statusSlot={<LiveStatus />}>
+      <SystemActivity />
+      {role === 'admin' && screen !== 'operations' && (
+        <Alerts open={() => setScreen('operations')} />
+      )}
       {body}
     </AppShell>
   );

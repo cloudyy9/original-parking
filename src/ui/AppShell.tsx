@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth, ROLES, type PageId } from '../auth/roles';
 import { AuthModal } from '../auth/AuthModal';
+import { Appearance } from './Appearance';
 import { cx } from '../ui/primitives';
 
 export type ScreenId = PageId;
@@ -276,6 +277,7 @@ export function AppShell({
               Sign in with Google
             </button>
           )}
+          <Appearance />
           <AccountCard active={screen === 'profile'} onClick={() => onNavigate('profile')} />
         </div>
       </aside>
@@ -314,12 +316,16 @@ export function AppShell({
           </div>
         </header>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 md:hidden">
+          <span className="text-caption font-semibold text-text">KKTTF · PFI 2</span>
+          <Appearance />
+        </div>
         <main className="flex-1 overflow-y-auto px-4 pb-24 pt-[calc(env(safe-area-inset-top)+16px)] md:px-6 md:pb-8 md:pt-6">
           <div className="mx-auto w-full max-w-[1440px]">{children}</div>
         </main>
 
         {/* Bottom nav — below md */}
-        <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/98 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/[0.98] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
           <div className="flex items-stretch justify-around">
             {barPages.map((n) => {
               const active = n.id === screen;

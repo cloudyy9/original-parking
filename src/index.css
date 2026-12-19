@@ -3,7 +3,6 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
   --nav-bottom: 64px;
 }
 
@@ -15,8 +14,8 @@ body,
 
 body {
   margin: 0;
-  background: #0b1220;
-  color: #e8edf7;
+  background: rgb(var(--parking-bg));
+  color: rgb(var(--parking-text));
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -28,7 +27,7 @@ body {
 }
 
 *:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid rgb(var(--parking-focusRing));
   outline-offset: 2px;
   border-radius: 4px;
 }

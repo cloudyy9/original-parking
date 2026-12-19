@@ -5,10 +5,16 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const tokens = JSON.parse(readFileSync(join(here, 'src/design/tokens.json'), 'utf8'));
 
-/** colour name -> hex */
-const colors = Object.fromEntries(
-  Object.entries(tokens.color).map(([k, v]) => [k, v.value])
-);
+// Keep Tailwind opacity modifiers such as bg-primary/15 in both palettes.
+const colors = Object.fromEntries(Object.keys(tokens.color).map(name => [
+  name, 'rgb(var(--parking-' + name + ') / <alpha-value>)'
+]));
+function palette(key) {
+  return Object.fromEntries(Object.entries(tokens.color).map(([name, token]) => [
+    '--parking-' + name,
+    token[key].slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(' '),
+  ]));
+}
 
 /** type scale name -> [size, {lineHeight, fontWeight, letterSpacing}] */
 const fontSizes = Object.fromEntries(
@@ -43,5 +49,16 @@ export default {
       transitionDuration: { fast: tokens.motion.fast, base: tokens.motion.base },
     },
   },
-  plugins: [],
+  plugins: [
+    function themeColors({ addBase }) {
+      const light = { ...palette('light'), colorScheme: 'light' };
+      addBase({
+        ':root': { ...palette('value'), colorScheme: 'dark' },
+        ':root[data-theme="light"]': light,
+        '@media (prefers-color-scheme: light)': {
+          ':root:not([data-theme="dark"])': light,
+        },
+      });
+    },
+  ],
 };

@@ -32,6 +32,7 @@ export function readLot(raw: unknown, now: number) {
   if (!measured(row)) return;
   const ts = row.updatedAt;
   if (typeof ts !== 'number' || !Number.isSafeInteger(ts) || ts <= 0 || ts > now + 5000) return;
+  const stamps = new Map<string, number>();
   const zones = new Map<string, NonNullable<ReturnType<typeof counts>>>();
   if (row.zones && typeof row.zones === 'object') {
     for (const [key, value] of Object.entries(row.zones)) {
@@ -46,12 +47,14 @@ export function readLot(raw: unknown, now: number) {
         now - stamp < 20000 &&
         value.online !== false &&
         zoneIds.includes(id)
-      )
+      ) {
         zones.set(id, reading);
+        stamps.set(id, stamp);
+      }
     }
   }
   let lot = counts(row);
-  if (!lot && zones.size === zoneIds.length) {
+  if (zones.size === zoneIds.length) {
     const all = [...zones.values()];
     lot = counts({
       capacity: all.reduce((a, z) => a + z.capacity, 0),
@@ -59,10 +62,10 @@ export function readLot(raw: unknown, now: number) {
     });
   }
   if (!lot && !zones.size && !row.zones) return;
-  return { lot, zones, ts, stale: now - ts >= 20000 || row.online === false };
+  return { lot, zones, stamps, ts, stale: now - ts >= 20000 || row.online === false };
 }
 
-export function readEvents(raw: unknown, start: number): ParkingEvent[] {
+export function readEvents(raw: unknown, start: number, end = start + DAY): ParkingEvent[] {
   if (!raw || typeof raw !== 'object') return [];
   const events: ParkingEvent[] = [];
   for (const [id, row] of Object.entries(raw)) {
@@ -71,7 +74,7 @@ export function readEvents(raw: unknown, start: number): ParkingEvent[] {
       !measured(row) ||
       !Number.isSafeInteger(row.timestamp) ||
       row.timestamp < start ||
-      row.timestamp >= start + DAY ||
+      row.timestamp >= end ||
       !['entry', 'exit'].includes(row.type)
     )
       continue;
@@ -80,6 +83,9 @@ export function readEvents(raw: unknown, start: number): ParkingEvent[] {
       ts: row.timestamp,
       direction: row.type === 'entry' ? 'in' : 'out',
       gate: typeof row.gate === 'string' ? row.gate : '—',
+      zone: zoneIds.includes(row.zone ?? row.zoneId) ? (row.zone ?? row.zoneId) : undefined,
+      sessionId: typeof row.sessionId === 'string' ? row.sessionId.trim() : undefined,
+      entryTimestamp: Number.isSafeInteger(row.entryTimestamp) ? row.entryTimestamp : undefined,
       source: 'sensor',
     });
   }

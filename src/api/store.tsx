@@ -11,21 +11,21 @@ import { fetchBridgeState, isBoardOnline, type BridgeState } from './livegate';
 import { DAY, midnight, readEvents, readLot } from './parking';
 
 type Feed = { key: string; value?: unknown; error?: boolean };
-function useFeed(path: string, start?: number) {
-  const key = path + ':' + start;
+function useFeed(path: string, start?: number, end?: number) {
+  const key = path + ':' + start + ':' + end;
   const [feed, set] = useState<Feed>();
   useEffect(() => {
     const root = ref(db, path);
     const target =
       start === undefined
         ? root
-        : query(root, orderByChild('timestamp'), startAt(start), endBefore(start + DAY));
+        : query(root, orderByChild('timestamp'), startAt(start), endBefore(end ?? start + DAY));
     return onValue(
       target,
       (snap) => set({ key, value: snap.val() }),
       () => set({ key, error: true }),
     );
-  }, [path, key, start]);
+  }, [path, key, start, end]);
   return feed?.key === key ? feed : undefined;
 }
 
@@ -100,6 +100,7 @@ function useParking() {
     status,
     lot: current?.lot,
     zones: current?.zones,
+    stamps: current?.stamps,
     updatedAt: data?.ts,
     calendar,
     addCalendarEvents,
@@ -118,17 +119,23 @@ export function useStore() {
   return value;
 }
 
-export function useTraffic(selected?: number) {
+export function useTraffic(selected?: number, end?: number) {
   const { now, connected, waiting, board } = useStore();
   const start = selected ?? midnight(now);
-  const feed = useFeed('gate_events', start);
-  const records = useMemo(() => readEvents(feed?.value, start), [feed, start]);
+  const feed = useFeed('gate_events', start, end);
+  const records = useMemo(() => readEvents(feed?.value, start, end), [feed, start, end]);
   // Never add the bridge buffer to Firebase totals. A sensor can publish to both.
   const partial =
-    board && start === midnight(now) && (!connected || !records.length)
-      ? board.events.filter((e) => e.ts >= start && e.ts < start + DAY)
+    board &&
+    (end ?? start + DAY) > midnight(now) &&
+    (!connected || !records.some((e) => e.ts >= midnight(now)))
+      ? board.events.filter((e) => e.ts >= midnight(now) && e.ts <= now && e.source === 'sensor')
       : [];
-  const events = partial.length ? partial : connected ? records : [];
+  const events = partial.length
+    ? [...partial, ...(connected ? records.filter((e) => e.ts < midnight(now)) : [])]
+    : connected
+      ? records
+      : [];
   const message = events.length
     ? ''
     : feed?.error
@@ -140,5 +147,10 @@ export function useTraffic(selected?: number) {
         : !feed
           ? 'Loading gate records…'
           : 'No sensor events recorded for this day.';
-  return { events, message, partial: partial.length > 0 };
+  return {
+    events,
+    message,
+    ready: Boolean(connected && feed && !feed.error),
+    partial: partial.length > 0,
+  };
 }

@@ -6,5 +6,8 @@ export interface ParkingEvent {
   ts: number;
   direction: Direction;
   gate: string;
+  zone?: string;
+  sessionId?: string;
+  entryTimestamp?: number;
   source: Source;
 }

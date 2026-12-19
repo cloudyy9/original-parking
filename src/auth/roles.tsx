@@ -116,7 +116,7 @@ export type PageId =
 
 export const PAGES: { id: PageId; label: string; note: string }[] = [
   { id: 'gate', label: 'Gate Dashboard', note: 'Zone availability and hourly gate traffic' },
-  { id: 'live', label: 'Live lot', note: 'Current sensor totals and connection status' },
+  { id: 'live', label: 'Live lot', note: 'Zone activity, turnover and weekly peaks' },
   { id: 'events', label: 'Event log', note: 'Hardware sensor in/out history and audit trail' },
   { id: 'peaks', label: 'Peak hours', note: 'Busiest hours by recorded gate traffic' },
   { id: 'calendar', label: 'Campus calendar', note: 'Events feeding occupancy forecasts' },

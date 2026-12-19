@@ -34,3 +34,22 @@ and does not grant Firebase credentials.
   supplies current zones while online. If today's Firebase records are missing,
   recent bridge events appear as partial totals. The two feeds are never added.
   The local bridge does not persist history to Firebase.
+
+## Live lot metrics
+
+Live lot reads the previous and current Malaysia calendar weeks through today.
+The previous week supplies context for overnight stays and recent zone events.
+The four peak groups sum entries and exits by clock hour from Monday until now.
+Ties use the earliest hour. Today starts at 00:00 MYT.
+
+Publish zone A–D as `zone` or `zoneId` and a unique string `sessionId` on both
+gate events for a stay. Alternatively an exit can carry `entryTimestamp` in
+Unix milliseconds. Dwell includes only matched stays ending today. Unlinked
+records count toward traffic without implying a duration. For stays beginning
+before the query window, send the entry timestamp with the exit.
+
+Complete fresh zones determine occupancy, followed by fresh lot totals. If
+neither is available, the gate estimate takes the larger of zero, today's
+net movement and linked sessions still open within the query window. Missing
+exits or older arrivals can affect this estimate. Partial bridge data alone
+does not provide a current vehicle count.

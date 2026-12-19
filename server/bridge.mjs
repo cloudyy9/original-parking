@@ -150,7 +150,9 @@ function ingest(body, now) {
         // The dashboard's own vocabulary: 'in' / 'out'.
         direction: e.dir === 'i' ? 'in' : 'out',
         gate: e.dir === 'i' ? 'GATE-IN-01' : 'GATE-OUT-01',
-        zone: e.zone || null,
+        zone: typeof e.zone === 'string' ? e.zone : undefined,
+        sessionId: typeof e.sessionId === 'string' ? e.sessionId : undefined,
+        entryTimestamp: Number.isSafeInteger(e.entryTimestamp) ? e.entryTimestamp : undefined,
         source: 'sensor',
       });
       added++;

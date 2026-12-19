@@ -56,3 +56,67 @@ test('all four sensor rows sum correctly including full and empty zones', () => 
   assert.equal(result.zones.get('D').free, 0);
   assert.equal(result.zones.get('A').free, 3);
 });
+
+import { summarize, monday, duration, windowLabel } from '../src/api/turnover.ts';
+const hourMs = 3600000;
+const event = (ts, direction = 'in', sessionId, zone = 'B') => ({ ts, direction, sessionId, zone });
+test('overnight and explicit stays count on their closing date without guessing unmatched exits', () => {
+  const result = summarize(
+    [
+      event(start - hourMs, 'in', 'first'),
+      event(start + hourMs, 'out', 'first'),
+      { ...event(start + 2 * hourMs, 'out'), entryTimestamp: start + hourMs },
+      event(start + 3 * hourMs, 'out'),
+      event(start + 4 * hourMs, 'in', 'active'),
+      event(start + 7 * hourMs),
+    ],
+    start + 5 * hourMs,
+  );
+  assert.equal(result.entries, 1);
+  assert.equal(result.exits, 3);
+  assert.equal(result.closed, 2);
+  assert.equal(duration(result.average), '1h 30m');
+  assert.equal(result.longest.session, 'first');
+  assert.equal(result.inside, 1);
+  assert.equal(result.latest.get('B').sessionId, 'active');
+});
+test('weekly peaks combine Mon–Thu by hour and reset at midnight Monday', () => {
+  const mon = monday(start);
+  assert.equal(mon, start - 5 * DAY);
+  const records = [
+    event(mon - 1),
+    event(mon + hourMs),
+    event(mon + DAY + hourMs, 'out'),
+    event(mon + DAY * 4),
+    event(start),
+    event(start + DAY + 23 * hourMs),
+  ];
+  const report = summarize(records, mon + 7 * DAY - 1);
+  assert.deepEqual(
+    report.weekly.map((w) => w.entries + w.exits),
+    [2, 1, 1, 1],
+  );
+  assert.equal(windowLabel(report.peak.hour), '23:00–00:00');
+  assert.deepEqual(summarize(records, mon + 7 * DAY).weekly, [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});
+test('unlinked events never produce dwell and unmatched exits cannot give negative occupancy', () => {
+  const report = summarize(
+    [event(start), event(start + 1, 'out'), event(start + 2, 'out')],
+    start + 10,
+  );
+  assert.equal(report.inside, 0);
+  assert.equal(duration(report.average), '—');
+  assert.equal(report.longest, undefined);
+  assert.equal(summarize([], start).peak, undefined);
+});
+test('live zone totals take priority over mismatched lot summaries', () => {
+  const zones = ['A', 'B', 'C', 'D'].map((id) => ({ id, capacity: 5, occupied: 2 }));
+  const data = readLot({ zones, capacity: 99, occupied: 42, updatedAt: start }, start);
+  assert.equal(data.lot.free, 12);
+  assert.equal(data.stamps.get('C'), start);
+});

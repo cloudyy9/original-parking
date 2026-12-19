@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth, ROLES, PAGES, type RoleId } from '../auth/roles';
+import { useAuth, ROLES, type RoleId } from '../auth/roles';
 import { AuthModal } from '../auth/AuthModal';
 import { Button, Card, Field, Modal, cx, inputClass } from '../ui/primitives';
 import { deliver } from '../notify/notify';
@@ -19,7 +19,6 @@ export function Profile() {
     switchAccount,
     updateAccount,
     signOutAuth,
-    grants,
   } = useAuth();
   const [editing, setEditing] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -114,10 +113,10 @@ export function Profile() {
           }
         >
           <p className="mb-4 text-caption text-textMuted">
-            Demo mode — switch between accounts to preview each role.
+            Preview a role using the same live parking feed.
           </p>
           <ul className="space-y-2">
-            {accounts.map((a) => {
+            {accounts.filter(a => !a.authUid).map((a) => {
               const current = a.id === account.id;
               const label = ROLES.find((r) => r.id === a.role)?.label ?? a.role;
               return (
@@ -126,12 +125,6 @@ export function Profile() {
                     onClick={() => {
                       switchAccount(a.id);
                       setSwitching(false);
-                      const first = PAGES.find((p) => grants[a.role].includes(p.id));
-                      deliver({
-                        kind: 'success',
-                        title: `Signed in as ${a.name}`,
-                        body: first ? `Opening ${first.label}.` : undefined,
-                      });
                     }}
                     className={cx(
                       'flex w-full items-center gap-3 rounded-md border px-3 py-3 text-left transition-colors',

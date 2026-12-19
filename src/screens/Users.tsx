@@ -192,7 +192,7 @@ export function Users() {
           <li className="flex flex-wrap gap-x-2 border-l-2 border-textFaint pl-3">
             <span className="text-text">Visitor</span>
             <span className="text-textFaint">
-              — guest access without sign-in. Shows live parking availability percentage only.
+              — guest access without sign-in. Shows zone availability and gate traffic.
             </span>
           </li>
           <li className="flex flex-wrap gap-x-2 border-l-2 border-success pl-3">

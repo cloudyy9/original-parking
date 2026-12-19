@@ -4,7 +4,6 @@ import {
   listenToNotifications,
   markNotificationReadInFirebase,
   saveNotificationToFirebase,
-  seedDatabaseToFirebase,
   type FirebaseNotification,
 } from '../api/firebase';
 
@@ -125,7 +124,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [showToast]);
 
   useEffect(() => {
-    seedDatabaseToFirebase().catch(() => {});
 
     const unsub = listenToNotifications((items) => {
       setNotifications(items);
@@ -179,19 +177,21 @@ export function useToasts() {
  * Both numbers are the thing you'll tune later; the edge logic is the part
  * that must not be rewritten in Flutter.
  */
-export function useOccupancyNotifier(free: number, capacity: number, enabled: boolean) {
+export function useOccupancyNotifier(free: number | undefined, capacity: number | undefined, enabled: boolean) {
   const state = useRef<'unknown' | 'full' | 'open'>('unknown');
   const fullSince = useRef<number | null>(null);
   const lastFired = useRef(0);
 
   const MIN_FULL_MS = 2 * 60 * 1000;
   const COOLDOWN_MS = 10 * 60 * 1000;
-  // Same 15% band the gate gauge uses for ALMOST_FULL, so the notification and
-  // the ring cannot disagree about what "open again" means.
-  const OPEN_THRESHOLD = Math.round(capacity * 0.15);
+  const OPEN_THRESHOLD = Math.round((capacity ?? 0) * 0.15);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || free == null || !capacity) {
+      state.current = 'unknown';
+      fullSince.current = null;
+      return;
+    }
     const now = Date.now();
 
     if (free <= 0) {
@@ -212,7 +212,7 @@ export function useOccupancyNotifier(free: number, capacity: number, enabled: bo
           kind: 'lot_opened',
           title: `${free} slots now free`,
           body: 'A space opened up at the hostel lot. Tap for details.',
-          data: { lot_id: 'blok-a', free, event: 'lot_opened' },
+          data: { free, event: 'lot_opened' },
         });
       }
     }

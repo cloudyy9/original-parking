@@ -9,11 +9,6 @@
       ".write": true,
       ".indexOn": ["timestamp"]
     },
-    "corrections": {
-      ".read": true,
-      ".write": true,
-      ".indexOn": ["ts"]
-    },
     "calendar": {
       ".read": true,
       ".write": true,

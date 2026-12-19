@@ -3,11 +3,8 @@ import type { ReactNode } from 'react';
 import {
   listenToRoleGrants,
   listenToUserAccounts,
-  listenToUserSession,
   saveRoleGrantsToFirebase,
   saveUserAccountToFirebase,
-  saveUserSessionToFirebase,
-  seedDatabaseToFirebase,
   signInWithFirebaseGoogle,
   signOutFromFirebase,
   subscribeAuthState,
@@ -51,19 +48,10 @@ export function guessNameFromEmail(email: string): string {
   );
 }
 
-/**
- * Two layers, deliberately separate:
- *   - CAPABILITIES gate ACTIONS (can this role press +1?)
- *   - page grants gate PAGES   (can this role open the Users screen?)
- * The Access control page edits page grants at runtime. Action capabilities stay
- * fixed, because "admin manages sensor overrides and calendar" is a business rule.
- */
 export const CAPABILITIES = [
   'view.live',
   'view.history',
   'view.events',
-  'count.adjust',
-  'lot.configure',
   'users.manage',
   'reports.export',
   'calendar.edit',
@@ -79,8 +67,6 @@ export const ROLE_CAPS: Record<RoleId, Capability[]> = {
     'view.live',
     'view.history',
     'view.events',
-    'count.adjust',
-    'lot.configure',
     'users.manage',
     'reports.export',
     'calendar.edit',
@@ -98,7 +84,7 @@ export const DEFAULT_ACTION_GRANTS: Record<Grantable, RoleId[]> = {
 };
 
 export const ROLES: { id: RoleId; label: string; note: string }[] = [
-  { id: 'visitor', label: 'Visitor', note: 'Guest account — live parking availability percentage only' },
+  { id: 'visitor', label: 'Visitor', note: 'Guest account — zone availability and gate traffic' },
   {
     id: 'student',
     label: 'Student',
@@ -129,14 +115,14 @@ export type PageId =
   | 'profile';
 
 export const PAGES: { id: PageId; label: string; note: string }[] = [
-  { id: 'gate', label: 'Gate view', note: 'Live parking availability percentage and bays free' },
-  { id: 'live', label: 'Live lot', note: 'Hourly traffic time graph and turnover' },
+  { id: 'gate', label: 'Gate Dashboard', note: 'Zone availability and hourly gate traffic' },
+  { id: 'live', label: 'Live lot', note: 'Current sensor totals and connection status' },
   { id: 'events', label: 'Event log', note: 'Hardware sensor in/out history and audit trail' },
-  { id: 'peaks', label: 'Peak hours', note: 'Time graph heatmap, dwell distribution, peak windows' },
+  { id: 'peaks', label: 'Peak hours', note: 'Busiest hours by recorded gate traffic' },
   { id: 'calendar', label: 'Campus calendar', note: 'Events feeding occupancy forecasts' },
   { id: 'users', label: 'Users', note: 'Manage staff, student, and admin role assignments' },
   { id: 'access', label: 'Access control', note: 'Which role may open which page' },
-  { id: 'settings', label: 'Settings', note: 'Capacity, thresholds, notification preview' },
+  { id: 'settings', label: 'Settings', note: 'Sensor connection and capacity' },
   { id: 'profile', label: 'Profile', note: 'Your own account — always available' },
 ];
 
@@ -326,8 +312,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const firebaseUserRef = useRef<AuthUserSummary | null>(firebaseUser);
   firebaseUserRef.current = firebaseUser;
 
-  const bootTimeRef = useRef<number>(Date.now());
-  const hasStoredSessionRef = useRef<boolean>(readStoredSessionId() !== null);
   const authFlowInFlightRef = useRef<boolean>(false);
 
   const bindFirebaseAuthUser = useCallback(
@@ -384,11 +368,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         next[idx] = resolved;
         return next;
       });
-      hasStoredSessionRef.current = true;
       setCurrentId(resolved.id);
       writeStoredSessionId(resolved.id);
       saveUserAccountToFirebase(resolved);
-      saveUserSessionToFirebase(resolved.id);
       return resolved;
     },
     []
@@ -396,12 +378,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    seedDatabaseToFirebase()
-      .catch(() => {})
-      .finally(() => {
-        if (active) setRemoteAccountsLoaded(true);
-      });
-
     const unsubAccounts = listenToUserAccounts((remoteAccounts: FirebaseAccountRecord[]) => {
       if (!active) return;
       if (remoteAccounts.length > 0) {
@@ -411,6 +387,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             byId.set(demo.id, demo);
           }
           for (const item of remoteAccounts) {
+            if (byId.has(item.id)) continue;
             byId.set(item.id, {
               id: item.id,
               authUid: item.authUid,
@@ -440,21 +417,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const upgradedActionGrants = { ...DEFAULT_ACTION_GRANTS };
         setGrants(upgradedGrants);
         setActionGrants(upgradedActionGrants);
-        saveRoleGrantsToFirebase(upgradedGrants, upgradedActionGrants, GRANTS_VERSION);
         return;
       }
       setGrants(normalizeGrants(remoteRoles.grants));
       setActionGrants(normalizeActionGrants(remoteRoles.actionGrants));
-    });
-
-    const unsubSession = listenToUserSession((session) => {
-      if (!active) return;
-      if (firebaseUserRef.current) return;
-      if (!hasStoredSessionRef.current || session.updatedAt > bootTimeRef.current) {
-        hasStoredSessionRef.current = true;
-        setCurrentId(session.currentAccountId);
-        writeStoredSessionId(session.currentAccountId);
-      }
     });
 
     const unsubAuth = subscribeAuthState((fbUser) => {
@@ -466,7 +432,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       unsubAccounts();
       unsubRoles();
-      unsubSession();
       unsubAuth();
     };
   }, []);
@@ -529,10 +494,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOutFromFirebase().catch(() => {});
       setFirebaseUser(null);
     }
-    hasStoredSessionRef.current = true;
     setCurrentId(id);
     writeStoredSessionId(id);
-    saveUserSessionToFirebase(id);
   }, []);
 
   const updateAccount = useCallback(
@@ -617,10 +580,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOutAuth = useCallback(async () => {
     await signOutFromFirebase();
     setFirebaseUser(null);
-    hasStoredSessionRef.current = true;
     setCurrentId('acc-visitor');
     writeStoredSessionId('acc-visitor');
-    saveUserSessionToFirebase('acc-visitor');
   }, []);
 
   const resetGrants = useCallback(() => {

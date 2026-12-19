@@ -20,7 +20,7 @@ export interface NavItem {
  * Access control page edits the list all three render from.
  */
 export const NAV: NavItem[] = [
-  { id: 'gate', label: 'Gate view', short: 'Gate', icon: '◉', section: 'Operations' },
+  { id: 'gate', label: 'Gate Dashboard', short: 'Gate', icon: '◉', section: 'Operations' },
   { id: 'live', label: 'Live lot', short: 'Live', icon: '▤', section: 'Operations' },
   { id: 'events', label: 'Event log', short: 'Events', icon: '≡', section: 'Operations' },
   { id: 'peaks', label: 'Peak hours', short: 'Peaks', icon: '▦', section: 'Insights' },

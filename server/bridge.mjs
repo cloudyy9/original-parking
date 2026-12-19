@@ -20,19 +20,14 @@ const PORT = Number(process.env.BRIDGE_PORT || 8090);
 const HOST = process.env.BRIDGE_HOST || '0.0.0.0';
 
 /** How long after the last POST before the board is considered offline. */
-const OFFLINE_AFTER_MS = 15000;
+const OFFLINE_AFTER_MS = 20000;
 
 /** Keep a bounded ring of events so a long session cannot eat memory. */
 const MAX_EVENTS = 500;
 
-/**
- * State. Occupancy is *derived* from the event log plus a correction baseline,
- * exactly like the web prototype, so the two can never disagree about how full
- * the lot is.
- */
 const state = {
-  lot: 'blok-a',
-  capacity: 120,
+  lot: null,
+  capacity: null,
   zones: [],            // [{ id, occupied, capacity }]
   events: [],           // newest first: { id, ts, direction, gate, zone, source }
   lastSeen: 0,          // ms epoch of the last successful ingest
@@ -62,7 +57,7 @@ function boardMsToWall(boardMs, now) {
   return boardMs + clockSkewMs;
 }
 
-/** Recompute occupancy by replaying events from the last known baseline. */
+/** Sum the latest sensor report. */
 function deriveOccupancy() {
   const zoneSum = state.zones.reduce((a, z) => a + (z.occupied || 0), 0);
   return Math.max(0, Math.min(state.capacity, zoneSum));
@@ -106,15 +101,15 @@ function validate(body) {
   if (!body || typeof body !== 'object') return ['body is not an object'];
 
   if (typeof body.lot !== 'string' || !body.lot) errors.push('lot must be a string');
-  if (!Number.isFinite(body.capacity)) errors.push('capacity must be a number');
+  if (!Number.isSafeInteger(body.capacity) || body.capacity <= 0) errors.push('capacity must be a number');
 
-  if (body.zones !== undefined) {
-    if (!Array.isArray(body.zones)) {
+  {
+    if (!Array.isArray(body.zones) || !body.zones.length) {
       errors.push('zones must be an array');
     } else {
       for (const z of body.zones) {
         if (!z || typeof z.id !== 'string') errors.push('zone needs a string id');
-        else if (!Number.isFinite(z.occupied)) errors.push(`zone ${z.id} occupied must be a number`);
+        else if (!Number.isSafeInteger(z.capacity) || z.capacity <= 0 || !Number.isSafeInteger(z.occupied)) errors.push(`zone ${z.id} occupied must be a number`);
         else if (z.occupied < 0) errors.push(`zone ${z.id} occupied is negative`);
         else if (Number.isFinite(z.capacity) && z.occupied > z.capacity) {
           errors.push(`zone ${z.id} occupied ${z.occupied} exceeds capacity ${z.capacity}`);
@@ -140,15 +135,15 @@ function ingest(body, now) {
     state.zones = body.zones.map((z) => ({
       id: z.id,
       occupied: Math.max(0, Math.round(z.occupied)),
-      capacity: Number.isFinite(z.capacity) ? z.capacity : 30,
+      capacity: z.capacity,
     }));
   }
 
   let added = 0;
   if (Array.isArray(body.events) && body.events.length) {
     for (const e of body.events) {
-      if (!e || (e.dir !== 'i' && e.dir !== 'o')) continue;
-      const ts = boardMsToWall(Number(e.ms) || 0, now);
+      if (!e || !Number.isSafeInteger(e.ms) || e.ms < 0 || (e.dir !== 'i' && e.dir !== 'o')) continue;
+      const ts = boardMsToWall(e.ms, now);
       state.events.unshift({
         id: `ev-${++state.seq}`,
         ts,
@@ -182,7 +177,6 @@ function snapshot() {
     events: state.events,
     lastSeen: state.lastSeen,
     ageMs: state.lastSeen ? now - state.lastSeen : null,
-    // Echoed so the UI can prove it is reading a real board, not the simulator.
     uptimeMs: state.lastUptimeMs,
     eventCount: state.events.length,
   };

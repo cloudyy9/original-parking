@@ -220,14 +220,11 @@ export function AccessControl() {
               it, one wrong toggle could lock every admin out permanently.
             </li>
             <li className="border-l-2 border-primary pl-3">
-              <span className="text-text">Every role keeps one landing page.</span> Gate view stays granted
+              <span className="text-text">Every role keeps one landing page.</span> Gate Dashboard stays granted
               to all four roles — a role with no pages would sign in to a blank app with no way back.
             </li>
             <li className="border-l-2 border-warn pl-3">
-              <span className="text-text">Page access is not action access.</span> Hiding the Gate view
-              does not grant or revoke the ability to correct a count — that stays with the officer and
-              admin roles.
-            </li>
+              <span className="text-text">Page access is not action access.</span></li>
           </ul>
         </Card>
       </div>
@@ -255,8 +252,7 @@ export function AccessControl() {
           }
         >
           <p className="text-body text-textMuted">
-            Every role returns to its default page grants. Nobody is signed out. This does not affect
-            anyone's ability to correct the count.
+            Every role returns to its default page grants. Nobody is signed out.
           </p>
         </Modal>
       )}

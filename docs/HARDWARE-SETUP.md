@@ -19,19 +19,13 @@ How the 8 IR sensors, 2 ultrasonic sensors, 2 servos and OLED talk to the web ap
               http://localhost:5173   ← dashboard
 ```
 
-The board is the counter. The dashboard displays what the board reports and
-stops offering manual count correction while a board is connected.
-
----
-
 ## 1. Files
 
 | File | What it is |
 |---|---|
-| `~/Arduino/Hostel_Parking_esp/Hostel_Parking_esp.ino` | ESP32 firmware (copy of the sketchbook one) |
+| `~/Arduino/Hostel_Parking_esp/Hostel_Parking_esp.ino` | ESP32 firmware (external sketch, not included) |
 | `C:\Users\User\OneDrive\Documents\Arduino\Hostel_Parking_esp\` | where the Arduino IDE actually looks |
 | `server/bridge.mjs` | HTTP bridge: receives the board, serves `/api/state` |
-| `server/simulate_board.mjs` | fake ESP32, same protocol — test with no hardware |
 | `src/api/livegate.ts` | browser client that reads the bridge |
 | `vite.config.ts` | proxies `/api` → `:8090` |
 
@@ -110,15 +104,14 @@ Both devices must be on the same network. Phone-hotspot works fine.
 
 ## 4. Run it
 
-Three terminals, in this order:
+From the repository root, use two terminals and a browser, in this order:
 
 ```bash
 # 1. the bridge (this is what the ESP32 posts to)
-cd hostel-parking
 node server/bridge.mjs
 
 # 2. the dashboard
-npm run dev
+npm run dev:bridge
 
 # 3. open
 #    http://localhost:5173
@@ -126,43 +119,13 @@ npm run dev
 
 Then flash the sketch from the Arduino IDE (board: **ESP32 Dev Module**).
 
-### Without hardware
+## 5. Check the connection
 
-```bash
-node server/bridge.mjs
-node server/simulate_board.mjs --traffic     # fake ESP32
-npm run dev
-```
-
-The dashboard treats the simulator exactly like the real board — that is the
-point: if it works with `simulate_board.mjs`, only the sender differs when you
-plug in the ESP32.
-
----
-
-## 5. How to tell it is actually connected
-
-Top-right of the header, next to the clock:
-
-| Badge | Meaning |
-|---|---|
-| **ESP32** (green, pulsing) | board reported within the last 20 s — this is real sensor data |
-| **DEMO** (grey) | no board reporting; the built-in simulator is driving the screens |
-
-The badge is not cosmetic. Without it you cannot tell a live lot from a simulated
-one, and "68 occupied" is meaningless if nobody knows who counted.
-
-When the board is live:
-
-- **Live lot** gains a **"Bays free by zone"** card with a bar per zone.
-- The 1× / 60× / 600× speed control is disabled — there is nothing to simulate.
-- **"Enter counted total…"** is replaced by a note, because the board overwrites
-  the number every 2 s. A correction there would be a lie in the audit log.
-
-If you unplug the ESP32, the badge flips to DEMO within ~20 s and the simulator
-takes over again. It never silently freezes on the last value.
-
----
+Open Gate Dashboard and check for ESP32 · Live. Report integer capacity and
+occupied counts for each zone with every heartbeat. The dashboard stops
+using stale readings after 20 seconds. The bridge holds at most 500 events
+in memory. For durable history, the controller or a trusted backend must
+also publish events to Firebase as described in the README.
 
 ## 6. Serial output while flashing
 
@@ -257,7 +220,7 @@ occupancy above a zone's capacity, non-numeric counts, malformed JSON.
 
 ## 9. Troubleshooting
 
-**Badge stays DEMO with the ESP32 powered**
+**ESP32 status missing with the ESP32 powered**
 1. Is the bridge running? `curl http://localhost:8090/health` → `online:false` means
    no board has ever reached it.
 2. Is `BRIDGE_HOST` your PC's LAN IP, not `localhost`?
@@ -283,22 +246,3 @@ GND.
 **Port 5173 already in use**
 Vite silently moves to 5174 — check the `Local:` line. Free it with
 `netstat -ano | findstr :5173` then `taskkill /PID <pid> /F`.
-
----
-
-## 10. What this does not do yet
-
-Being explicit, so you do not go looking:
-
-- **No authentication on the bridge.** Anyone on your WiFi can POST to it. Fine
-  for a campus demo, not for a real deployment.
-- **No persistence.** Restarting the bridge clears occupancy back to whatever the
-  board next reports, and the event log starts again.
-- **The board keeps counting with WiFi down**, but the dashboard will show DEMO
-  until it reconnects — the count is not replayed from the board afterwards.
-- **Occupancy is a running counter, not a sensor reading.** If a car parks across
-  a beam for hours, the count drifts. That is why the site still has manual
-  correction — but it is disabled while the board is connected, so during a live
-  run the fix is to power-cycle with the lot empty.
-- **No per-bay or per-slot data.** Four zones, two counters each. It can tell you
-  Zone C has 9 free; it cannot tell you which 9.

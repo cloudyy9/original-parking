@@ -1,64 +1,135 @@
-import { useEffect, useState } from 'react';
-import { useStore } from '../api/store';
-import { StatusPill } from '../ui/primitives';
-import { RingGauge } from '../ui/RingGauge';
+import { useState } from 'react';
+import plan from '../assets/kkttf-plan.jpeg';
+import { useStore, useTraffic } from '../api/store';
+import { DAY, hour, hourlyTraffic, midnight, zoneIds, zoneNames } from '../api/parking';
+import { TrafficHistogram } from '../ui/Histogram';
+import { Card, Empty, SectionTitle, cx } from '../ui/primitives';
 
-/**
- * Kiosk screen for the guard booth: one glanceable state and nothing else.
- * Guard controls and the activity feed live on Live lot — this page exists to be
- * readable from a few metres away, and every extra control competes with that.
- *
- * No sensor-freshness line and no colour legend: at kiosk distance they read as
- * clutter, and the ring's colour is self-evident once you have seen it twice.
- */
-export function GateView() {
-  const { snapshot } = useStore();
-  const [clock, setClock] = useState(() => new Date());
+const dateLabel = new Intl.DateTimeFormat('en-MY', {
+  timeZone: 'Asia/Kuala_Lumpur',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
 
-  useEffect(() => {
-    const id = setInterval(() => setClock(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
+function ZoneMap() {
+  const { zones, status } = useStore();
+  const [failed, setFailed] = useState(false);
   return (
-    <div className="flex min-h-[calc(100vh-13rem)] flex-col items-center justify-center gap-7 py-6">
-      <div className="text-center">
-        <p className="text-caption text-textMuted">Kolej Kediaman Tuanku Tengku Fauziah</p>
-        <time
-          className="tabular mt-2 block text-[40px] font-semibold leading-none tracking-[-0.02em] text-text"
-          dateTime={clock.toISOString()}
-        >
-          {clock.toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false,
+    <Card>
+      <SectionTitle>Campus Parking Zone Map — KKTTF (PFI 2)</SectionTitle>
+      <p className="mb-4 text-caption text-textMuted" role="status">
+        {status}
+      </p>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-lg bg-surfaceRaised lg:col-span-2">
+          {failed ? (
+            <div className="p-5 text-center">
+              <p role="status">Parking plan unavailable. Check your connection.</p>
+              <button className="mt-3 text-primary" onClick={() => setFailed(false)}>
+                Retry plan
+              </button>
+            </div>
+          ) : (
+            <a href={plan} target="_blank" rel="noreferrer" title="Open full parking plan">
+              <img
+                className="max-h-[65vh] w-full object-contain"
+                src={plan}
+                alt="Kolej Kediaman Tuanku Fauziah Parking Zone Allocation Plan"
+                onError={() => setFailed(true)}
+              />
+            </a>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          {zoneIds.map((id) => {
+            const z = zones?.get(id);
+            return (
+              <section
+                key={id}
+                className="flex flex-col justify-center rounded-lg border border-border p-4"
+              >
+                <h3 className="font-semibold">
+                  Zone {id} · {zoneNames[id]}
+                </h3>
+                {z ? (
+                  <>
+                    <p className={cx('mt-2 tabular', z.free ? 'text-success' : 'text-danger')}>
+                      {z.free} of {z.capacity} available
+                    </p>
+                    <p className="text-caption text-textMuted">{z.occupied} occupied</p>
+                    <div className="mt-2 h-1.5 rounded-full bg-surfaceRaised">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: (z.occupied / z.capacity) * 100 + '%' }}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-2 text-caption text-textMuted">Availability unknown</p>
+                )}
+              </section>
+            );
           })}
-        </time>
-        <p className="mt-2 text-caption text-textFaint">
-          {clock.toLocaleDateString([], {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          })}
-        </p>
+        </div>
       </div>
+    </Card>
+  );
+}
 
-      <RingGauge
-        occupancy={snapshot.occupancy}
-        capacity={snapshot.capacity}
-        status={snapshot.status}
-        size={320}
-        stroke={26}
-      />
-
-      <div className="flex flex-col items-center gap-3">
-        <p className="tabular text-h2 font-semibold text-text">
-          {snapshot.status === 'FULL' ? 'No bays free' : `${snapshot.free} bays free`}
-        </p>
-        <StatusPill status={snapshot.status} size="lg" />
+function Traffic() {
+  const { now } = useStore();
+  const today = midnight(now);
+  const [selected, select] = useState<number>();
+  const start = selected ?? today;
+  const { events, message, partial } = useTraffic(start);
+  return (
+    <Card>
+      <SectionTitle>Entries and exits — {dateLabel.format(start)}</SectionTitle>
+      <div className="mb-4 flex gap-2 overflow-x-auto pb-2" aria-label="Gate history dates">
+        {Array.from({ length: 14 }, (_, i) => {
+          const day = today - DAY * i;
+          return (
+            <button
+              key={day}
+              aria-pressed={day === start}
+              className={cx(
+                'shrink-0 rounded-md px-3 py-2 text-caption',
+                day === start ? 'bg-primary/15 text-primary' : 'bg-surfaceRaised text-textMuted',
+              )}
+              onClick={() => select(i ? day : undefined)}
+            >
+              {i ? dateLabel.format(day) : 'Today'}
+            </button>
+          );
+        })}
       </div>
+      {partial && <p className="text-warn">Partial totals · recent ESP32 events only</p>}
+      {message ? (
+        <div role="status">
+          <Empty>{message}</Empty>
+        </div>
+      ) : (
+        <TrafficHistogram
+          key={start}
+          buckets={hourlyTraffic(events, start)}
+          height={240}
+          nowHour={start === today ? hour(now) : undefined}
+        />
+      )}
+      <p className="mt-3 text-caption text-textMuted">
+        Malaysia time (UTC+8)
+        {start === today && !message ? ' · The line marks the current hour.' : ''}
+      </p>
+    </Card>
+  );
+}
+
+export function GateView() {
+  return (
+    <div className="space-y-5">
+      <ZoneMap />
+      <Traffic />
     </div>
   );
 }

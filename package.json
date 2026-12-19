@@ -5,15 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "demo": "vite --mode demo",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "bridge": "node server/bridge.mjs",
-    "board:sim": "node server/simulate_board.mjs --traffic",
-    "verify:live": "tsx scripts/verify-live.ts"
+    "test": "node --experimental-strip-types --test tests/parking.test.mjs",
+    "dev:bridge": "vite --mode bridge"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

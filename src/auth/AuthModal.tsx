@@ -62,7 +62,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
     deliver({
       kind: 'info',
       title: 'Continuing as Visitor',
-      body: 'Showing live parking availability percentage.',
+      body: 'Showing zone availability and gate traffic.',
     });
     onClose();
   }
@@ -85,7 +85,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <p className="text-caption text-textMuted">
           Choose your university Google account to sign in. Visitors can continue without signing in
-          to check live parking availability percentage.
+          to check zone availability and gate traffic.
         </p>
 
         {error && (

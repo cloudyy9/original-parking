@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useStore } from '../api/store';
-import { Button, Card, Empty, cx, inputClass } from '../ui/primitives';
+import { useTraffic } from '../api/store';
+import { Card, Empty, cx, inputClass } from '../ui/primitives';
 
 type Filter = 'all' | 'in' | 'out' | 'anomaly';
 
@@ -10,7 +10,7 @@ function formatSensorLocation(raw: string) {
 }
 
 export function EventLog() {
-  const { events, corrections } = useStore();
+  const { events, message, partial } = useTraffic();
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
 
@@ -23,8 +23,6 @@ export function EventLog() {
       bySecond.set(k, [...(bySecond.get(k) ?? []), e.id]);
     }
     for (const ids of bySecond.values()) if (ids.length > 1) ids.forEach((id) => set.add(id));
-    // Explicitly seeded stuck sessions (entered, never exited).
-    for (const e of events) if (e.id.startsWith('ev-anom')) set.add(e.id);
     return set;
   }, [events]);
 
@@ -40,8 +38,10 @@ export function EventLog() {
       .slice(0, 120);
   }, [events, filter, q, anomalies]);
 
+  if (message) return <Empty>{message}</Empty>;
   return (
     <div className="space-y-4 lg:space-y-6">
+      {partial && <p className="text-warn">Recent ESP32 events only</p>}
       <Card padded={false}>
         <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:px-6">
           <div className="flex gap-1 rounded-md bg-surfaceRaised p-1">
@@ -98,7 +98,7 @@ export function EventLog() {
                   >
                     <td className="tabular whitespace-nowrap px-4 pl-6 text-body text-textMuted">
                       {new Date(e.ts).toLocaleString([], {
-                        day: '2-digit',
+                        timeZone: 'Asia/Kuala_Lumpur', day: '2-digit',
                         month: 'short',
                         hour: '2-digit',
                         minute: '2-digit',
@@ -122,7 +122,7 @@ export function EventLog() {
                     <td className="tabular whitespace-nowrap px-4 text-caption text-textFaint">{e.id}</td>
                     <td className="whitespace-nowrap px-4 pr-6">
                       {anom && (
-                        <span className="text-caption text-danger" title="Duplicate within one second, or a seeded stuck session">
+                        <span className="text-caption text-danger" title="Duplicate within one second">
                           ⚠ anomaly
                         </span>
                       )}
@@ -135,41 +135,9 @@ export function EventLog() {
         </div>
         {!rows.length && <Empty>No events match this filter.</Empty>}
         <div className="border-t border-border px-6 py-3 text-caption text-textFaint">
-          Showing {rows.length} of {events.length} events across Main Gate and Zone A–D sensors. Anomalies are
-          flagged automatically — duplicates within one second, or entries older than 24&nbsp;h.
+          Showing {rows.length} of {events.length} events today. Anomalies are
+          flagged automatically — duplicates within one second.
         </div>
-      </Card>
-
-      <Card padded={false}>
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <h3 className="text-label text-textMuted">Manual corrections (audit log)</h3>
-          <Button size="sm" variant="ghost">
-            Export CSV
-          </Button>
-        </div>
-        <ul className="divide-y divide-border">
-          {corrections
-            .slice()
-            .reverse()
-            .map((c) => (
-              <li key={c.id} className="flex flex-col gap-1 px-6 py-3 sm:flex-row sm:items-center sm:gap-4">
-                <span className="tabular shrink-0 text-caption text-textFaint">
-                  {new Date(c.ts).toLocaleString([], {
-                    day: '2-digit',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-                <span className="shrink-0 text-body text-text">{c.operator}</span>
-                <span className="tabular shrink-0 text-caption text-textMuted">
-                  {c.previous} → {c.next}
-                </span>
-                <span className="text-caption text-textMuted">{c.reason}</span>
-              </li>
-            ))}
-        </ul>
-        {!corrections.length && <Empty>No corrections yet.</Empty>}
       </Card>
     </div>
   );

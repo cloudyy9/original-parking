@@ -25,7 +25,6 @@ import {
   type EventKind,
   type ParkingImpact,
 } from '../api/calendar';
-import { CONDITION_ICON, CONDITION_TONE, rainyWindow } from '../api/weather';
 
 const ALL_KINDS: EventKind[] = ['semester', 'exam', 'break', 'holiday', 'event'];
 
@@ -37,7 +36,7 @@ const ALL_KINDS: EventKind[] = ['semester', 'exam', 'break', 'holiday', 'event']
  * expected parking impact; admins can add, import CSV, or remove events directly.
  */
 export function CampusCalendar() {
-  const { calendar, addCalendarEvents, removeCalendarEvent, weather } = useStore();
+  const { calendar, addCalendarEvents, removeCalendarEvent } = useStore();
   const { can } = useAuth();
   const canEdit = can('calendar.edit');
 
@@ -109,7 +108,6 @@ export function CampusCalendar() {
   const todayImpact = dayImpact(calendar, today);
   const todayEvents = calendar.filter((e) => today >= e.start && today <= e.end);
   const selectedImpact = dayImpact(calendar, selectedIso);
-  const rain = rainyWindow(weather);
 
   function jumpToDate(iso: string) {
     const target = parseIso(iso);
@@ -148,26 +146,6 @@ export function CampusCalendar() {
                   </span>
                 )}
               </div>
-              {rain ? (
-                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-caption text-textMuted">
-                  <span className={cx('text-body leading-none', CONDITION_TONE[rain.peak.condition])}>
-                    {CONDITION_ICON[rain.peak.condition]}
-                  </span>
-                  <span>
-                    Rain expected {rain.label} (peak {rain.peak.rainMm} mm at{' '}
-                    {new Date(rain.peak.ts).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      hour12: false,
-                    })}
-                    ) — expect more students driving instead of walking.
-                  </span>
-                </p>
-              ) : (
-                <p className="mt-1 text-caption text-textMuted">
-                  Select any date below to inspect campus events and expected parking demand.
-                </p>
-              )}
             </div>
           </div>
 

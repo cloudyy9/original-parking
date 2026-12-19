@@ -1,5 +1,4 @@
 import type { ReactNode, ButtonHTMLAttributes } from 'react';
-import type { LotStatus } from '../api/types';
 
 export function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(' ');
@@ -40,41 +39,6 @@ export function SectionTitle({
       {right}
     </div>
   );
-}
-
-const STATUS_STYLE: Record<LotStatus, { bg: string; text: string; dot: string; label: string }> = {
-  OPEN: { bg: 'bg-success/10', text: 'text-success', dot: 'bg-success', label: 'Available' },
-  TIGHT: { bg: 'bg-warn/10', text: 'text-warn', dot: 'bg-warn', label: 'Over half full' },
-  ALMOST_FULL: { bg: 'bg-danger/10', text: 'text-danger', dot: 'bg-danger', label: 'Almost full' },
-  FULL: { bg: 'bg-danger/15', text: 'text-danger', dot: 'bg-danger', label: 'Full' },
-  STALE: { bg: 'bg-surfaceRaised', text: 'text-textFaint', dot: 'bg-textFaint', label: 'No signal' },
-};
-
-export function StatusPill({ status, size = 'md' }: { status: LotStatus; size?: 'md' | 'lg' }) {
-  const s = STATUS_STYLE[status];
-  return (
-    <span
-      className={cx(
-        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full font-medium',
-        s.bg,
-        s.text,
-        size === 'lg' ? 'px-4 py-2 text-h3' : 'px-3 py-1 text-label'
-      )}
-    >
-      <span className={cx('h-2 w-2 rounded-full', s.dot)} />
-      {s.label.toUpperCase()}
-    </span>
-  );
-}
-
-export function statusColor(status: LotStatus) {
-  return {
-    OPEN: 'text-success',
-    TIGHT: 'text-warn',
-    ALMOST_FULL: 'text-danger',
-    FULL: 'text-danger',
-    STALE: 'text-textFaint',
-  }[status];
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {

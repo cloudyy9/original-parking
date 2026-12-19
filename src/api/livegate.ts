@@ -1,15 +1,3 @@
-/**
- * Live board client — reads the ESP32's data through the bridge.
- *
- * The board POSTs to server/bridge.mjs; the browser reads it back from
- * /api/state. Vite proxies /api to the bridge (see vite.config.ts), so this is
- * same-origin from the app's point of view and no CORS is involved.
- *
- * Design rule: this module NEVER throws into the UI. A missing bridge is a
- * normal condition — the sensors may simply not be plugged in — so every call
- * resolves to `null` and the caller falls back to the demo simulator.
- */
-
 import type { ParkingEvent } from './types';
 
 export interface BridgeZone {
@@ -43,7 +31,7 @@ export async function fetchBridgeState(): Promise<BridgeState | null> {
     const res = await fetch('/api/state', { signal: ctrl.signal, cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as BridgeState;
-    if (!data || data.ok !== true) return null;
+    if (!data || data.ok !== true || !Array.isArray(data.zones) || !Array.isArray(data.events)) return null;
     return data;
   } catch {
     // Bridge down, port closed, aborted — all the same to the caller.
@@ -59,6 +47,6 @@ export async function fetchBridgeState(): Promise<BridgeState | null> {
  * for a live board.
  */
 export function isBoardOnline(state: BridgeState | null): boolean {
-  if (!state || !state.online || !state.lastSeen) return false;
+  if (!state || !state.online || !Number.isSafeInteger(state.lastSeen) || state.lastSeen > Date.now() + 5000) return false;
   return Date.now() - state.lastSeen < 20_000;
 }

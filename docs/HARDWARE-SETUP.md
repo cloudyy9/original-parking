@@ -1,3 +1,5 @@
+> For the integrated KKTTF test, use [the new bench procedure](BENCH-TEST.md). The notes below describe the earlier standalone sketch.
+
 # Hardware Setup — ESP32 Gate Controller to Dashboard
 
 How the 8 IR sensors, 2 ultrasonic sensors, 2 servos and OLED talk to the web app.

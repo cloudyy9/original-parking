@@ -70,6 +70,8 @@ function dailyReport(raw: unknown, now: number) {
   return report;
 }
 
+// A bench run must never merge table-top traffic with historical Firebase movements.
+const bench = import.meta.env.MODE === 'bridge';
 function useParking() {
   const [now, setNow] = useState(Date.now);
   const { account } = useAuth();
@@ -102,8 +104,7 @@ function useParking() {
       timer = setTimeout(poll, 2000);
     }
     // Static hosting has no bridge route. Only poll when a proxy exists.
-    if (import.meta.env.MODE === 'bridge' || import.meta.env.VITE_BRIDGE_ENABLED === 'true')
-      void poll();
+    if (bench || import.meta.env.VITE_BRIDGE_ENABLED === 'true') void poll();
     return () => {
       stopped = true;
       clearInterval(tick);
@@ -113,7 +114,7 @@ function useParking() {
 
   const board = isBoardOnline(bridge) ? bridge : null;
   const connected = connection?.value === true;
-  const health = diagnostics(feed?.value, now, connected, bridge);
+  const health = diagnostics(bench ? undefined : feed?.value, now, connected, bridge);
   const lastSync = feed?.receivedAt;
   const waiting = !connected && now - boot < 5000;
   const data = readLot(
@@ -141,18 +142,23 @@ function useParking() {
                   ? 'ESP32 · Live'
                   : 'Firebase · Live';
   const live = (board || connected) && data && !data.stale ? data : undefined;
-  const report = connected && !live ? dailyReport(daily?.value, now) : undefined;
-  const current = live ?? (report && readLot(report, report.updatedAt));
-  const status = report
-    ? report.provenance +
-      ' · ' +
-      new Date(report.updatedAt).toLocaleTimeString('en-GB', {
-        timeZone: 'Asia/Kuala_Lumpur',
-        hour: '2-digit',
-        minute: '2-digit',
-      }) +
-      ' MYT'
-    : sensorStatus;
+  const report = !bench && connected && !live ? dailyReport(daily?.value, now) : undefined;
+  const current =
+    bench && !board ? undefined : (live ?? (report && readLot(report, report.updatedAt)));
+  const status = bench
+    ? board
+      ? 'ESP32 · Bench'
+      : 'Bench · Waiting for ESP32'
+    : report
+      ? report.provenance +
+        ' · ' +
+        new Date(report.updatedAt).toLocaleTimeString('en-GB', {
+          timeZone: 'Asia/Kuala_Lumpur',
+          hour: '2-digit',
+          minute: '2-digit',
+        }) +
+        ' MYT'
+      : sensorStatus;
   return {
     now,
     health,
@@ -162,6 +168,7 @@ function useParking() {
     connected,
     waiting,
     status,
+    bench,
     report,
     lot: current?.lot,
     zones: current?.zones,
@@ -193,14 +200,16 @@ export function useTraffic(selected?: number, end?: number, mainOnly = false) {
   const partial =
     board &&
     (end ?? start + DAY) > midnight(now) &&
-    (!connected || !records.some((e) => e.ts >= midnight(now)))
+    (bench || !connected || !records.some((e) => e.ts >= midnight(now)))
       ? board.events.filter((e) => e.ts >= midnight(now) && e.ts <= now && e.source === 'sensor')
       : [];
-  const stream = partial.length
-    ? [...partial, ...(connected ? records.filter((e) => e.ts < midnight(now)) : [])]
-    : connected
-      ? records
-      : [];
+  const stream = bench
+    ? partial
+    : partial.length
+      ? [...partial, ...(connected ? records.filter((e) => e.ts < midnight(now)) : [])]
+      : connected
+        ? records
+        : [];
   const summary =
     connected &&
     feed &&
@@ -220,20 +229,24 @@ export function useTraffic(selected?: number, end?: number, mainOnly = false) {
   const events = mainOnly ? allEvents.filter((e) => counter(e) === 'main') : allEvents;
   const message = events.length
     ? ''
-    : feed?.error
-      ? 'Unable to read gate records.'
-      : !connected
-        ? waiting
-          ? 'Connecting…'
-          : 'Offline · gate history unavailable.'
-        : !feed
-          ? 'Loading gate records…'
-          : 'No sensor events recorded for this day.';
+    : bench
+      ? board
+        ? 'No bench events for this day.'
+        : 'Waiting for ESP32.'
+      : feed?.error
+        ? 'Unable to read gate records.'
+        : !connected
+          ? waiting
+            ? 'Connecting…'
+            : 'Offline · gate history unavailable.'
+          : !feed
+            ? 'Loading gate records…'
+            : 'No sensor events recorded for this day.';
   return {
     events,
     summary,
     message,
-    ready: Boolean(connected && feed && !feed.error),
-    partial: partial.length > 0,
+    ready: bench ? !!board : Boolean(connected && feed && !feed.error),
+    partial: bench ? !!board : partial.length > 0,
   };
 }

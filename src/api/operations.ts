@@ -64,7 +64,7 @@ export function download(name: string, rows: (string | number)[][]) {
 export const timeMY = (ms?: number) =>
   ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour12: false }) : '—';
 
-type Signal = { online?: boolean; updatedAt?: number };
+type Signal = { blocked?: boolean; online?: boolean; updatedAt?: number };
 type Telemetry = {
   source?: string;
   updatedAt?: number;
@@ -83,6 +83,7 @@ function timestamp(value: unknown, now: number) {
 function signal(row: Signal | undefined, now: number, parent?: number) {
   const ts = timestamp(row?.updatedAt ?? parent, now);
   if (!row) return 'No telemetry';
+  if (row.blocked && ts && now - ts < 20000) return 'Beam held';
   if (typeof row.online !== 'boolean' && !timestamp(row.updatedAt, now)) return 'No telemetry';
   if (row.online === false) return 'Offline';
   if (!ts) return 'No telemetry';
@@ -130,7 +131,7 @@ export function diagnostics(
   if (board === 'Offline' || board === 'Heartbeat overdue') alerts.push('ESP32 · ' + board);
   for (const r of readings)
     for (const dir of ['entry', 'exit'] as const) {
-      if (r[dir] === 'Offline' || r[dir] === 'Heartbeat overdue')
+      if (r[dir] === 'Beam held' || r[dir] === 'Offline' || r[dir] === 'Heartbeat overdue')
         alerts.push(r.label + ' ' + dir + ' · ' + r[dir]);
     }
   return {

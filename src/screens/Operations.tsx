@@ -157,7 +157,7 @@ function Status() {
 
 function Reports() {
   const { account } = useAuth();
-  const { now, connected } = useStore();
+  const { now, connected, bench, board } = useStore();
   const [period, setPeriod] = useState<Period>('Daily');
   const [gate, setGate] = useState('main');
   const [date, setDate] = useState('');
@@ -173,12 +173,12 @@ function Reports() {
   } | null;
   const hasReport =
     period === 'Daily' && typeof report?.provenance === 'string' && !!report.gate_events;
-  const archived = snapshot && hasReport;
+  const archived = !bench && snapshot && hasReport;
   const raw = archived ? report.gate_events : feed?.value;
-  const source = archived ? 'Daily snapshot' : 'Gate records';
+  const source = bench ? 'ESP32 bench buffer' : archived ? 'Daily snapshot' : 'Gate records';
   const records = useMemo(() => readEvents(raw, start, end), [raw, start, end]);
   const rows = trafficRows(
-    records.filter((e) => counter(e) === gate),
+    (bench ? (board?.events ?? []) : records).filter((e) => counter(e) === gate),
     start,
     end,
     archived ? (report.updatedAt ?? now) : now,
@@ -192,17 +192,23 @@ function Reports() {
     (a, b) => (!a || a.entries + a.exits < b.entries + b.exits ? b : a),
     undefined,
   );
-  const message = !connected
-    ? 'Offline · reconnect to load a report.'
-    : feed?.error && !archived
-      ? 'Unable to read gate records.'
-      : !feed && !archived
-        ? 'Loading report…'
-        : start > now
-          ? 'This period has not started.'
-          : !totals.ins && !totals.outs
-            ? 'No gate movements recorded for this period.'
-            : '';
+  const message = bench
+    ? !board
+      ? 'Waiting for ESP32.'
+      : !totals.ins && !totals.outs
+        ? 'No buffered events for this counter and period.'
+        : ''
+    : !connected
+      ? 'Offline · reconnect to load a report.'
+      : feed?.error && !archived
+        ? 'Unable to read gate records.'
+        : !feed && !archived
+          ? 'Loading report…'
+          : start > now
+            ? 'This period has not started.'
+            : !totals.ins && !totals.outs
+              ? 'No gate movements recorded for this period.'
+              : '';
   const location = gate === 'main' ? 'Main gate' : 'Zone ' + gate;
   const label = dayKey(start) + (period === 'Daily' ? '' : ' – ' + dayKey(end - DAY));
   function exportCsv() {
@@ -280,16 +286,18 @@ function Reports() {
         <h3 className="font-semibold">
           {location} · {label}
         </h3>
-        {hasReport && (
+        {!bench && hasReport && (
           <Button size="sm" onClick={() => setSnapshot(!snapshot)}>
             {archived ? 'Show gate records' : 'View daily snapshot'}
           </Button>
         )}
       </div>
       <p className="my-3 text-caption text-textMuted">
-        {archived
-          ? 'Saved daily snapshot · excluded from live totals'
-          : 'Firebase gate events · excludes saved snapshots'}{' '}
+        {bench
+          ? 'Partial · ESP32 bench buffer only'
+          : archived
+            ? 'Saved daily snapshot · excluded from live totals'
+            : 'Firebase gate events · excludes saved snapshots'}{' '}
         · {end > now && !archived ? 'Period in progress' : 'Malaysia time'}
       </p>
       {message ? (

@@ -1,5 +1,7 @@
 # Hostel Parking
 
+[Integrated ESP32 tabletop test](docs/BENCH-TEST.md) · [Arduino sketch](firmware/KKTTF_Bench/KKTTF_Bench.ino)
+
 The React dashboard reads Firebase Realtime Database and optionally a local ESP32 bridge.
 See the [user guide](docs/USER-GUIDE.md) and [hardware notes](docs/HARDWARE-SETUP.md).
 

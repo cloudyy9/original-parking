@@ -126,6 +126,13 @@ function validate(body) {
 }
 
 function ingest(body, now) {
+  // The bench controller numbers events per boot and retries unacknowledged batches.
+  const boot = typeof body.bootId === 'string' ? body.bootId : null;
+  if (boot !== state.bootId) {
+    state.bootId = boot;
+    state.lastSequence = 0;
+    state.events = [];
+  }
   state.lot = body.lot;
   state.capacity = body.capacity;
   state.gates = {};
@@ -134,6 +141,10 @@ function ingest(body, now) {
     if (!gate) continue;
     state.gates[key] = {};
     for (const direction of ['entry','exit']) {
+      if (gate[direction]?.blocked === true) {
+        state.gates[key][direction] = { blocked: true, updatedAt: now };
+        continue;
+      }
       const online = gate[direction]?.online;
       if (typeof online === 'boolean') state.gates[key][direction] = { online, updatedAt: now };
     }
@@ -153,13 +164,19 @@ function ingest(body, now) {
   if (Array.isArray(body.events) && body.events.length) {
     for (const e of body.events) {
       if (!e || !Number.isSafeInteger(e.ms) || e.ms < 0 || (e.dir !== 'i' && e.dir !== 'o')) continue;
-      const ts = boardMsToWall(e.ms, now);
+      if (boot && Number.isSafeInteger(e.seq)) {
+        if (e.seq <= state.lastSequence) continue;
+        state.lastSequence = e.seq;
+      }
+      const ts = boot && Number.isSafeInteger(body.uptime_ms)
+        ? now - ((body.uptime_ms - e.ms) >>> 0)
+        : boardMsToWall(e.ms, now);
       state.events.unshift({
         id: `ev-${++state.seq}`,
         ts,
         // The dashboard's own vocabulary: 'in' / 'out'.
         direction: e.dir === 'i' ? 'in' : 'out',
-        gate: e.dir === 'i' ? 'GATE-IN-01' : 'GATE-OUT-01',
+        gate: ['A','B','C','D'].includes(e.gateId) ? 'Zone ' + e.gateId : (e.dir === 'i' ? 'GATE-IN-01' : 'GATE-OUT-01'),
         gateId: typeof e.gateId === 'string' ? e.gateId : undefined,
         zone: typeof e.zone === 'string' ? e.zone : undefined,
         sessionId: typeof e.sessionId === 'string' ? e.sessionId : undefined,

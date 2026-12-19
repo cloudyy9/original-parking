@@ -4,6 +4,23 @@ React + TypeScript + Tailwind prototype of the hostel parking occupancy dashboar
 Tablet-first (1024×768), with a phone layout as well. Designed to be ported to
 Flutter afterwards, so the design decisions live in data, not in code.
 
+## Repository layout
+
+- [src/](src/) contains the React dashboard, Firebase client and UI components.
+- [public/](public/) contains static files served directly by Vite.
+- [server/](server/) contains the local ESP32 bridge and board simulator.
+- [scripts/](scripts/) contains checks for the simulated parking data.
+- [User guide](docs/USER-GUIDE.md) and [hardware setup](docs/HARDWARE-SETUP.md) describe the prototype.
+
+## Local development
+
+Run commands from the repository root. If a hosting service uses the old
+`original-parking/` subdirectory, change its project root to `.`.
+
+**Firebase warning** — Starting the dashboard can seed records and sync
+simulated counts to the configured database. Use an isolated test project
+before opening the app, including in demo mode.
+
 Run it:
 
     npm install

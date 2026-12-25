@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, useFeed } from '../api/store';
 import { Card, SectionTitle } from '../ui/primitives';
 
-type Model = { rates: number[][]; flags: number[][]; bounds: number[][] };
+import {nextDay, type Model} from '../api/forecast';
 const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const ids = ['A','B','C','D'];
 const clock = (h:number) => String(h).padStart(2,'0') + ':00';
 const control = 'rounded-lg border border-border bg-surfaceRaised px-3 py-2 text-sm';
 
 export function ParkingForecast() {
-  const { zones, now, report, bench, board } = useStore();
+  const { zones, now, report, bench } = useStore();
   const local = new Date(now + 8*3600000);
   const [model,setModel] = useState<Model>();
   const [failed,setFailed] = useState(false);
@@ -26,8 +26,8 @@ export function ParkingForecast() {
     }).catch(()=>{if(!abort.signal.aborted)setFailed(true);});
     return ()=>abort.abort();
   },[]);
-  if (bench && import.meta.env.VITE_BENCH_FIREBASE === 'true' && !manual) {
-    return <SavedForecast now={now} online={!!board} explore={()=>setManual(true)} />;
+  if (bench && !manual) {
+    return <SavedForecast model={model} failed={failed} explore={()=>setManual(true)} />;
   }
   const readings = ids.map(id=>zones?.get(id));
   const ready = readings.every(z=>z?.capacity===30 && Number.isInteger(z.occupied));
@@ -37,12 +37,11 @@ export function ParkingForecast() {
   const d = scenario ? day : (local.getUTCDay()+6)%7;
   const h = scenario ? hour : local.getUTCHours();
   const i = d*15+h-8;
-  const limits = model?.bounds[i];
-  const message = failed ? 'Forecast unavailable. Reload to retry.' : !model ? 'Loading model…' :
-    h<8 || h>22 ? 'Forecast start hours are 08:00–22:00 MYT.' :
-    !limits || n<limits[0] || n>limits[1] ? 'Outside the occupancy range observed for this hour.' : '';
-  const rate = !message && model ? model.rates[i][n]/100 : 0;
-  const warning = !message && model?.flags[i][n]===1;
+  const limits = h>=8 && h<=22 ? model?.bounds[i] : undefined;
+  const supported = limits && n>=limits[0] && n<=limits[1];
+  const message = failed ? 'Forecast unavailable. Reload to retry.' : !model ? 'Loading model…' : '';
+  const rate = supported && model ? model.rates[i][n]/100 : 100*n/120;
+  const warning = supported && model ? model.flags[i][n]===1 : n===120;
   return <Card>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <SectionTitle>Will parking be full next hour?</SectionTitle>
@@ -56,11 +55,11 @@ export function ParkingForecast() {
           {days.map((label,j)=><option key={label} value={j}>{label}</option>)}
         </select>
         <select className={control} aria-label="Forecast start hour" value={h} onChange={e=>{setHour(+e.target.value);setManual(true);}}>
-          {Array.from({length:15},(_,j)=><option key={j} value={8+j}>{clock(8+j)}</option>)}
+          {Array.from({length:24},(_,j)=><option key={j} value={j}>{clock(j)}</option>)}
         </select>
       </> : <span>{days[d]} · {clock(h)} MYT hour</span>}
       {(ready || (bench && manual)) && <button className={control} onClick={()=>{
-        if(!manual){setCounts(values);setDay(d);setHour(h>=8&&h<=22?h:15);}
+        if(!manual){setCounts(values);setDay(d);setHour(h);}
         setManual(!manual);
       }}>{manual?'Use dashboard':'Try a scenario'}</button>}
     </div>
@@ -74,37 +73,116 @@ export function ParkingForecast() {
     <div className="rounded-lg bg-surfaceRaised p-4" aria-live="polite">
       <div className="text-caption">{n}/120 occupied · {120-n} free · {(100*n/120).toFixed(1)}% occupied</div>
       {message ? <p>{message}</p> : <>
-        <strong className="my-1 block text-xl">{clock(h+1)} · {warning?'Full predicted':'Not full predicted'}</strong>
+        <strong className="my-1 block text-xl">{clock((h+1)%24)} · {warning?'Full predicted':'Not full predicted'}</strong>
         <p>Estimated occupancy {rate.toFixed(1)}% · About {120-Math.round(120*rate/100)} bays free</p>
-        <p className="mt-1 text-caption text-textMuted">The alert predicts full capacity at the next hourly reading. The count is a separate average estimate.</p>
+        <p className="mt-1 text-caption text-textMuted">{supported?'External model · Separate full alert and count estimates.':'Baseline · Assumes availability stays unchanged.'}</p>
       </>}
     </div>
+    {model && <HourlyChart scenario points={Array.from({length:24},(_,start)=>{
+      const idx=d*15+start-8;
+      const bounds=start>=8 && start<=22 ? model.bounds[idx] : undefined;
+      const useModel=bounds && n>=bounds[0] && n<=bounds[1];
+      const time=clock((start+1)%24);
+      return {label:time.slice(0,2),time:days[(d+Number(start===23))%7]+' '+time,
+        predicted:useModel ? 120-Math.round(model.rates[idx][n]*120/10000) : 120-n,
+        note:useModel?'External model':'Unchanged baseline'};
+    })}/>}
   </Card>;
 }
 
 
-function SavedForecast({now,online,explore}:{now:number;online:boolean;explore:()=>void}) {
-  const target=(Math.floor(now/3600000)+1)*3600000;
-  const feed=useFeed('ai_forecast/hardware_test/kkttf-pfi2/'+target);
-  const r=feed?.value as {targetAt:number;observedAt:number;counts:Record<string,number>;status:string;full:boolean;predictedFree:number;source:string}|null;
+function SavedForecast({model,failed,explore}:{model?:Model;failed:boolean;explore:()=>void}) {
+  const {now,board}=useStore();
+  const target=(Math.floor(now/HOUR)+1)*HOUR;
+  const feed=useFeed('ai_forecast/hostel_24h/kkttf-pfi2');
+  const records=(feed?.value??{}) as Record<string,Reading>;
   const fmt=(t:number)=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit'});
-  const valid=r && r.source==='esp32-bridge' && r.targetAt===target && r.observedAt>=target-3600000 &&
-    r.observedAt<target && ids.every(id=>Number.isInteger(r.counts?.[id]) && r.counts[id]>=0 && r.counts[id]<=30);
+  const zones=ids.map(id=>board?.zones.find(z=>z.id===id));
+  const ready=board && board.zones.length===4 && now-board.lastSeen<20000 &&
+    zones.every(z=>z?.capacity===30 && Number.isInteger(z.occupied) && z.occupied>=0 && z.occupied<=30);
+  const occupied=ready ? zones.reduce((sum,z)=>sum+z!.occupied,0) : 0;
+  const points=model && ready ? nextDay(occupied,now,model,records).map(r=>{
+    const local=new Date(r.targetAt+8*HOUR).toISOString();
+    return {label:local.slice(11,13),time:local.slice(0,10)+' '+local.slice(11,16),
+      predicted:r.predictedFree,note:method(r),baseline:r.model==='persistence-v1'};
+  }) : [];
   return <Card>
-    <SectionTitle>Hourly forecast · {fmt(target)} MYT</SectionTitle>
-    <p className="mb-3 text-caption text-textMuted">KKTTF · 120 bays · Experimental forecast · {online?'ESP32 reporting':'ESP32 offline'}</p>
-    <div role="status" className="rounded-lg bg-surfaceRaised p-4">
-      {feed?.error ? 'Firebase forecast read failed.' : !feed ? 'Connecting to Firebase…' :
-       !r ? 'Waiting for a fresh four-zone reading and hourly sync.' :
-       !valid ? 'Invalid hourly record.' : <>
-        <p className="text-caption">Captured {fmt(r.observedAt)} MYT · Occupied {ids.map(id=>id+' '+r.counts[id]+'/30').join(' · ')}</p>
-        {r.status==='forecast' && Number.isInteger(r.predictedFree) && r.predictedFree>=0 && r.predictedFree<=120 && typeof r.full==='boolean' ?
-          <strong className="mt-2 block text-xl">{r.full?'Full predicted':'Not full predicted'} · About {r.predictedFree} free</strong> :
-          r.status==='overnight' ? 'Forecast start hours are 08:00–22:00 MYT.' :
-          'No estimate for this occupancy range.'}
-       </>}
-    </div>
-    <p className="my-2 text-caption text-textMuted">First fresh reading each hour. The full alert and estimated count come from separate models. Campus accuracy is unknown.</p>
+    <SectionTitle>Parking availability · Next 24 hours</SectionTitle>
+    {ready && points.length ? <>
+      <p className="my-2 text-caption text-textMuted">KKTTF · ESP32 at {fmt(board.lastSeen)} MYT · Occupied {zones.map(z=>z!.id+' '+z!.occupied+'/30').join(' · ')}</p>
+      <div className="flex flex-wrap gap-6 rounded-lg bg-surfaceRaised p-4">
+        <div>Free now<strong className="block text-xl">{120-occupied} / 120</strong></div>
+        <div>Forecast at {fmt(target)}<strong className="block text-xl">{points[0].predicted} free</strong></div>
+      </div>
+      <HourlyChart future points={points}/>
+      <p className="mb-3 text-caption text-textMuted">Each hour starts from the previous estimate. Later hours are less certain. Grey bars hold availability steady where data is limited.</p>
+    </> : <p role="status">{failed?'Model unavailable. Reload to retry.':!model?'Loading model…':'Waiting for fresh ESP32 readings from all four zones.'}</p>}
+    {feed?.error ? <p>Firebase history unavailable. Local patterns are excluded.</p> :
+      feed && <details className="mb-3"><summary className="cursor-pointer">Compare past forecasts with ESP32 readings</summary>
+        <HourlyChart points={historyPoints(records,target)}/></details>}
     <button className={control} onClick={explore}>Explore a separate scenario</button>
   </Card>;
+}
+type Point = { baseline?:boolean; label:string; time:string; predicted?:number; observed?:number; note?:string };
+const HOUR=3600000;
+function HourlyChart({points,scenario=false,future=false}:{future?:boolean;points:Point[];scenario?:boolean}){
+  const scroll=useRef<HTMLDivElement>(null);
+  const latest=points[points.length-1].time;
+  useEffect(()=>{
+    if(!future && !scenario && scroll.current)scroll.current.scrollLeft=scroll.current.scrollWidth;
+  },[future,scenario,latest]);
+  const [selected,select]=useState<string>();
+  const point=points.find(p=>p.time===selected) ?? (future?points[0]:undefined) ?? [...points].reverse().find(p=>p.predicted!=null || p.observed!=null) ?? points[points.length-1];
+  const description=(p:Point)=>[p.time+' MYT',p.predicted!=null?'Predicted '+p.predicted+' free':'No forecast',p.note,
+    p.observed!=null?'Measured '+p.observed+' free':''].filter(Boolean).join(' · ');
+  return <section className="my-4 border-t border-border pt-4" aria-label="Hourly parking availability">
+    <h3 className="font-semibold">{future?'Hourly forecast · MYT':scenario?'Hourly scenario comparison':'Hourly availability history'}</h3>
+    <p className="mt-1 text-caption text-textMuted">{future?'Free bays out of 120 · Select a bar for its date and method.':scenario?'Each hour uses the same starting occupancy. Independent one-hour estimates for the selected day.':'Last 24 hours and next hour · Free bays out of 120 · Malaysia time'}</p>
+    <div className="my-3 flex flex-wrap gap-4 text-caption">
+      <span><span className="inline-block h-3 w-3 rounded-sm bg-primary"/> Predicted</span>
+      {future && <span><span className="inline-block h-3 w-3 rounded-sm bg-textMuted"/> Unchanged baseline</span>}
+      {!future && !scenario && <span><span className="inline-block h-3 w-3 rounded-sm bg-success"/> Measured by ESP32</span>}
+    </div>
+    <div ref={scroll} className="overflow-x-auto pb-1">
+      <div style={{minWidth:660}} className="flex">
+        <div className="flex h-36 w-9 flex-col justify-between text-right text-xs text-textMuted pr-2">{[120,90,60,30,0].map(n=><span key={n}>{n}</span>)}</div>
+        <div className="relative flex flex-1">
+          {[0,1,2,3,4].map(i=><div key={i} className="absolute w-full border-t border-border" style={{top:8+i*32}}/>)}
+          {points.map(p=><button key={p.time} type="button" aria-label={description(p)} title={description(p)}
+            onClick={()=>select(p.time)} onFocus={()=>select(p.time)} onMouseEnter={()=>select(p.time)}
+            className={'relative flex-1 rounded text-xs hover:bg-surfaceRaised '+(p===point?'bg-surfaceRaised font-semibold':'')}>
+            <span className="mx-1 mt-2 flex h-32 items-end justify-center gap-px">
+              {p.predicted!=null && <span className={(future?'w-4/5':'w-1/2')+' rounded-t '+(p.baseline?'bg-textMuted':'bg-primary')} style={{height:Math.max(2,p.predicted/120*128)}}/>}
+              {p.observed!=null && <span className="w-1/2 rounded-t bg-success" style={{height:Math.max(2,p.observed/120*128)}}/>}
+            </span><span className="mt-2 block">{p.label}</span>
+          </button>)}
+        </div>
+      </div>
+    </div>
+    <p aria-live="polite" className="mt-2 text-caption">{description(point)}</p>
+    {!points.some(p=>p.predicted!=null) && <p className="mt-1 text-caption text-textMuted">{scenario?'No supported hours at this occupancy. Adjust the zone counts.':'No eligible forecasts saved in this window. Open a scenario below to try the trained model.'}</p>}
+  </section>;
+}
+function method(r:{model:string;sampleCount?:number}){
+  if(r.model==='esp32-knn-v1')return 'ESP32 pattern · '+r.sampleCount+' similar days';
+  if(r.model==='persistence-v1')return 'Baseline · Assumes no change until 3 matching hourly pairs are available ('+(r.sampleCount??0)+'/3).';
+  return 'External gradient boosting model';
+}
+type Reading={occupied:number;model:string;sampleCount?:number;targetAt:number;observedAt:number;counts:Record<string,number>;status:string;full:boolean;predictedFree:number;source:string};
+function validRow(r:Reading|undefined,target:number){
+  return r && r.source==='esp32-bridge' && r.targetAt===target && Number.isSafeInteger(r.observedAt) &&
+    r.observedAt>=target-HOUR && r.observedAt<target &&
+    ids.every(id=>Number.isInteger(r.counts?.[id]) && r.counts[id]>=0 && r.counts[id]<=30) ? r : undefined;
+}
+function historyPoints(records:Record<string,Reading>,target:number):Point[]{
+  return Array.from({length:25},(_,i)=>{
+    const t=target-(24-i)*HOUR;
+    const local=new Date(t+8*HOUR).toISOString();
+    const r=validRow(records[t],t);
+    const actual=validRow(records[t+HOUR],t+HOUR);
+    return {label:local.slice(11,13),time:local.slice(0,10)+' '+local.slice(11,16),
+      predicted:r?.status==='forecast' && Number.isInteger(r.predictedFree) && r.predictedFree>=0 && r.predictedFree<=120?r.predictedFree:undefined,
+      observed:actual && t<target?120-ids.reduce((sum,id)=>sum+actual.counts[id],0):undefined,
+      note:r?method(r):undefined};
+  });
 }

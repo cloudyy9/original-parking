@@ -12,4 +12,5 @@ serviceAccount*.json
 *.pem
 .DS_Store
 Thumbs.db
-/firmware/KKTTF_Bench/secrets.h
+/firmware/**/secrets.h
+/firmware/**/secrets.h.*

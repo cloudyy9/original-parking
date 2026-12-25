@@ -1,3 +1,4 @@
+import { ParkingForecast } from './ParkingForecast';
 import { useState } from 'react';
 import plan from '../assets/kkttf-plan.jpeg';
 import { useStore, useTraffic } from '../api/store';
@@ -129,6 +130,7 @@ export function GateView() {
   return (
     <div className="space-y-5">
       <ZoneMap />
+      <ParkingForecast />
       <Traffic />
     </div>
   );

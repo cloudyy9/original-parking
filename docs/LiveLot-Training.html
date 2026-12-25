@@ -1,0 +1,153 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>LiveLot · Python training</title><style>body{font:17px/1.6 system-ui;color:#18314a;background:#f3f7fa;max-width:930px;margin:4% auto;padding:0 4%}h2{margin-top:2em}pre{overflow:auto;background:#12263b;color:#eff7ff;border-radius:12px;padding:20px;font:14px/1.6 Consolas,monospace}.output{background:#d8f5ed;color:#114c41}b{color:#117462}summary{cursor:pointer;font-weight:600}</style><b>LIVELOT &nbsp; / &nbsp; PYTHON MODEL TRAINING</b><h2>1. Read the hourly records</h2><p>Run these cells in order. The input is the mall CSV in Downloads. This notebook trains in memory and leaves the dashboard files and Firebase unchanged.</p><details open><summary>Python</summary><pre>import sys, json, hashlib
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.pipeline import make_pipeline
+from sklearn.compose import ColumnTransformer
+from xgboost import XGBRegressor
+
+path = Path.home() / &#x27;Downloads&#x27; / &#x27;mall_parking_hourly.csv&#x27;
+df = pd.read_csv(path, parse_dates=[&#x27;timestamp&#x27;]).sort_values(&#x27;timestamp&#x27;)
+assert df.timestamp.diff().iloc[1:].eq(pd.Timedelta(hours=1)).all()
+assert (df.capacity == 2000).all() and df.occupancy.between(0,2000).all()
+assert (df.available_spaces + df.occupancy == df.capacity).all()
+print(len(df), &#x27;hourly records from&#x27;, df.timestamp.min(), &#x27;to&#x27;, df.timestamp.max())
+print(df[[&#x27;timestamp&#x27;,&#x27;occupancy&#x27;,&#x27;capacity&#x27;,&#x27;available_spaces&#x27;]].iloc[12:16].to_string(index=False))</pre></details><pre class="output">17544 hourly records from 2024-01-01 00:00:00 to 2025-12-31 23:00:00
+          timestamp  occupancy  capacity  available_spaces
+2024-01-01 12:00:00       1566      2000               434
+2024-01-01 13:00:00       1830      2000               170
+2024-01-01 14:00:00       1907      2000                93
+2024-01-01 15:00:00       1874      2000               126
+</pre><h2>2. Build one-hour training pairs</h2><p>Each row uses the hour, weekday (Monday = 0), weekend flag and current occupancy fraction. The label is occupancy one hour later. Splitting by target time keeps future labels out of training.</p><details open><summary>Python</summary><pre># At time t only the calendar and current occupancy are available in LiveLot.
+t = df.timestamp.iloc[:-1]
+target = df.timestamp.iloc[1:].to_numpy()
+def features(h,d,r):
+    return np.column_stack((h,d,d&gt;=5,r))
+X = features(t.dt.hour,t.dt.day_of_week,df.occupancy.iloc[:-1]/2000)
+y = df.occupancy.to_numpy()[1:]
+train = target &lt; np.datetime64(&#x27;2025-07-01&#x27;)
+test = target &gt;= np.datetime64(&#x27;2025-10-01&#x27;)
+val = ~(train | test)
+print(&#x27;Input at&#x27;,t.iloc[15],X[15])
+print(&#x27;Next hour occupied fraction&#x27;,y[15]/2000)
+for label,mask in [(&#x27;Training&#x27;,train),(&#x27;Validation&#x27;,val),(&#x27;Final test&#x27;,test)]:
+    print(label,mask.sum(),str(target[mask][0])[:13], &#x27;through&#x27;,str(target[mask][-1])[:13])</pre></details><pre class="output">Input at 2024-01-01 15:00:00 [15.     0.     0.     0.937]
+Next hour occupied fraction 0.921
+Training 13127 2024-01-01T01 through 2025-06-30T23
+Validation 2208 2025-07-01T00 through 2025-09-30T23
+Final test 2208 2025-10-01T00 through 2025-12-31T23
+</pre><h2>3. Compare occupancy models</h2><p>Persistence assumes occupancy stays unchanged. Each learned model fits the next-hour occupancy fraction. We convert predictions back to mall bays and select the lowest validation mean absolute error (MAE).</p><details open><summary>Python</summary><pre>models = {
+ &#x27;Linear regression&#x27;:make_pipeline(ColumnTransformer([(&#x27;time&#x27;,OneHotEncoder(),[0,1])],remainder=&#x27;passthrough&#x27;),LinearRegression()),
+ &#x27;Random forest&#x27;: RandomForestRegressor(n_estimators=80,min_samples_leaf=6,random_state=42,n_jobs=2),
+ &#x27;Histogram gradient boosting&#x27;:HistGradientBoostingRegressor(max_iter=140,max_leaf_nodes=24,random_state=42),
+ &#x27;XGBoost&#x27;:XGBRegressor(n_estimators=200,max_depth=5,learning_rate=.08,n_jobs=2,random_state=42)
+}
+def score(a,b):
+    err = a-b
+    return dict(mae=float(np.abs(err).mean()),rmse=float(np.sqrt(np.mean(err**2))))
+def predict(name,A):
+    if name==&#x27;Persistence&#x27;: return A[:,3]*2000
+    return np.clip(models[name].predict(A)*2000,0,2000)
+results={}
+for name in [&#x27;Persistence&#x27;,*models]:
+    if name in models: models[name].fit(X[train],y[train]/2000)
+    results[name]=score(y[val],predict(name,X[val]))
+
+print(pd.DataFrame(results).T.sort_values(&#x27;mae&#x27;).round(3))</pre></details><pre class="output">                                 mae     rmse
+Histogram gradient boosting   17.285   28.873
+XGBoost                       17.335   28.723
+Random forest                 17.939   29.727
+Linear regression             35.371   55.373
+Persistence                  136.901  202.202
+</pre><h2>4. Evaluate the chosen regressor</h2><p>Refit the winner through September 2025 and evaluate on October–December. Errors here are in mall bays. Overnight closures make the all-hours task easier.</p><details open><summary>Python</summary><pre>winner=min(results,key=lambda k:results[k][&#x27;mae&#x27;])
+if winner in models: models[winner].fit(X[~test],y[~test]/2000)
+pred=predict(winner,X[test])
+active=X[test,0]&gt;=8
+metrics={&#x27;model&#x27;:winner,&#x27;csvSha256&#x27;:hashlib.sha256(path.read_bytes()).hexdigest(),
+         &#x27;rows&#x27;:len(df),&#x27;samples&#x27;:[int(a.sum()) for a in [train,val,test]],
+         &#x27;validation&#x27;:results,&#x27;test&#x27;:score(y[test],pred),
+         &#x27;testPersistence&#x27;:score(y[test],predict(&#x27;Persistence&#x27;,X[test])),
+         &#x27;test08to23&#x27;:score(y[test][active],pred[active])}
+print(winner)
+for key in [&#x27;test&#x27;,&#x27;testPersistence&#x27;,&#x27;test08to23&#x27;]:
+    print(key, {k:round(v,2) for k,v in metrics[key].items()})
+j = 16
+print(&#x27;Mall free bays at&#x27;,t[test].iloc[j],2000-int(round(X[test][j,3]*2000)))
+print(&#x27;Predicted free&#x27;,2000-round(float(pred[j])),&#x27;Actual free&#x27;,2000-y[test][j])</pre></details><pre class="output">Histogram gradient boosting
+test {&#x27;mae&#x27;: 18.44, &#x27;rmse&#x27;: 31.22}
+testPersistence {&#x27;mae&#x27;: 141.01, &#x27;rmse&#x27;: 212.29}
+test08to23 {&#x27;mae&#x27;: 26.34, &#x27;rmse&#x27;: 37.93}
+Mall free bays at 2025-10-01 15:00:00 987
+Predicted free 1037 Actual free 1035
+</pre><h2>5. Train a separate full-capacity classifier</h2><p>Full means all 2,000 original bays are occupied at the next hourly reading. Round current inputs to 120-bay resolution while preserving the distinction between full and almost full. Select the decision threshold by validation F1. The threshold is a model score cutoff, not an occupancy percentage.</p><details open><summary>Python</summary><pre># The campus provides integer counts. Emulate that input resolution on the mall
+# holdout, preserving full vs almost full. True labels are never rounded.
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.metrics import confusion_matrix, f1_score
+def scaled(n,cap):
+    return np.where(n&gt;=2000,cap,np.minimum(cap-1,np.rint(n*cap/2000))).astype(int)
+A=X.copy()
+A[:,3]=scaled(df.occupancy.to_numpy()[:-1],120)/120
+full=y==2000
+# Do not transfer the mall closing/reset pattern to the hostel.
+supported=(A[:,0]&gt;=8)&amp;(A[:,0]&lt;=22)
+tr=train&amp;supported
+va=val&amp;supported
+te=test&amp;supported
+def fit(mask):
+    model=HistGradientBoostingClassifier(max_iter=90,max_leaf_nodes=12,l2_regularization=1,random_state=42)
+    return model.fit(A[mask],full[mask])
+classifier=fit(tr)
+v=classifier.predict_proba(A[va])[:,1]
+threshold=float(max(np.arange(1,100)/100,key=lambda x:f1_score(full[va],v&gt;=x)))
+classifier=fit((~test)&amp;supported)
+print(&#x27;Classifier&#x27;,type(classifier).__name__,&#x27;score cutoff&#x27;,threshold)</pre></details><pre class="output">Classifier HistGradientBoostingClassifier score cutoff 0.34
+</pre><h2>6. Check warnings on unseen dates</h2><p>Only 08:00–22:00 starting hours are eligible. The newFull group excludes cases already full. TP means correct warning, FP false alarm and FN missed full hour. These results describe mall data only.</p><details open><summary>Python</summary><pre>def assess(mask,flag):
+    tn,fp,fn,tp=map(int,confusion_matrix(full[mask],flag,labels=[False,True]).ravel())
+    return dict(hours=int(mask.sum()),tp=tp,fp=fp,fn=fn,tn=tn,precision=tp/max(tp+fp,1),recall=tp/max(tp+fn,1))
+def alert(a):
+    return classifier.predict_proba(a)[:,1]&gt;=threshold
+onset=te&amp;(A[:,3]&lt;1)
+stats=dict(threshold=threshold,full=assess(te,alert(A[te])),newFull=assess(onset,alert(A[onset])),
+           unchanged=assess(te,A[te,3]==1),maePercentagePoints=float(np.mean(np.abs(predict(winner,A[te])-y[te]))/20))
+print(pd.DataFrame({k:stats[k] for k in [&#x27;full&#x27;,&#x27;newFull&#x27;,&#x27;unchanged&#x27;]}).T.round(3).to_string())</pre></details><pre class="output">            hours    tp    fp    fn      tn  precision  recall
+full       1380.0  74.0  20.0  18.0  1268.0      0.787   0.804
+newFull    1288.0  19.0   1.0  14.0  1254.0      0.950   0.576
+unchanged  1380.0  59.0  33.0  33.0  1255.0      0.641   0.641
+</pre><h2>7. Try your own 120-bay input</h2><p>Edit the four counts, weekday and hour and rerun this cell. This estimates the whole lot. The two models predict different outcomes, an average occupied fraction and a full-capacity warning. A campus validation still requires campus observations.</p><details open><summary>Python</summary><pre>counts = [18,17,18,18]  # Zones A, B, C, D
+weekday = 5  # Saturday
+start_hour = 15
+assert len(counts)==4 and all(isinstance(c,int) and 0&lt;=c&lt;=30 for c in counts)
+assert 0&lt;=weekday&lt;=6 and 8&lt;=start_hour&lt;=22
+total=sum(counts)
+sample_x=np.array([[start_hour,weekday,int(weekday&gt;=5),total/120]])
+seen=A[(~test)&amp;(A[:,0]==start_hour)&amp;(A[:,1]==weekday),3]
+print(&#x27;Occupied&#x27;,total,&#x27;of 120 =&#x27;,round(total/120*100,2),&#x27;%&#x27;)
+if not seen.min() &lt;= total/120 &lt;= seen.max():
+    print(&#x27;Outside the historical occupancy range&#x27;)
+else:
+    percent=round(float(predict(winner,sample_x)[0])*5)/100
+    print(&#x27;Next hour occupancy&#x27;,percent,&#x27;%&#x27;)
+    print(&#x27;Estimated free&#x27;,120-int(120*percent/100+0.5))
+    print(&#x27;Full predicted&#x27; if alert(sample_x)[0] else &#x27;Not full predicted&#x27;)</pre></details><pre class="output">Occupied 71 of 120 = 59.17 %
+Next hour occupancy 59.86 %
+Estimated free 48
+Not full predicted
+</pre><h2>8. Verify the LiveLot model export</h2><p>The bridge reads a table of Python predictions for each supported day, hour and occupied count. This cell checks the complete table without replacing it. Run scripts/train-forecast.py from the project root only when you intend to regenerate the files.</p><details open><summary>Python</summary><pre>day,hour,n=np.indices((7,15,121)).reshape(3,-1)
+grid=features(hour+8,day,n/120)
+# Percentages stored in basis points. Bounds identify inputs outside historical range.
+rates=np.rint(predict(winner,grid)*5).astype(int)
+flags=alert(grid).astype(int)
+bounds=[]
+for i in range(105):
+    r=A[(~test)&amp;(A[:,0]==8+i%15)&amp;(A[:,1]==i//15),3]*120
+    bounds.append([int(round(r.min())),int(round(r.max()))])
+campus=dict(stats=stats,bounds=bounds,rates=rates.reshape(105,121).tolist(),flags=flags.reshape(105,121).tolist())
+model_file=Path.home()/&#x27;Downloads&#x27;/&#x27;original-parking&#x27;/&#x27;public&#x27;/&#x27;campus-model.json&#x27;
+saved=json.loads(model_file.read_text())
+for key in [&#x27;rates&#x27;,&#x27;flags&#x27;,&#x27;bounds&#x27;]:
+    assert campus[key]==saved[key],key
+print(&#x27;Matched all&#x27;,rates.size,&#x27;combinations and all occupancy bounds.&#x27;)</pre></details><pre class="output">Matched all 12705 combinations and all occupancy bounds.
+</pre>

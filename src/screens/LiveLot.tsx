@@ -1,3 +1,4 @@
+import { ParkingForecast } from './ParkingForecast';
 import { counter } from '../api/operations';
 import { useMemo } from 'react';
 import { useStore, useTraffic } from '../api/store';
@@ -141,6 +142,7 @@ export function LiveLot() {
           accent="bg-warn"
         />
       </div>
+      <ParkingForecast />
       <Card>
         <SectionTitle>Latest parking activity by zone</SectionTitle>
         {zoneIds.map((id, i) => {

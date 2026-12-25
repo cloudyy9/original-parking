@@ -20,14 +20,17 @@ pin labels and wiring. GPIO numbers are not physical header positions.
 | D · East | IR 25 | IR 26 |
 | Main HC-SR04 | TRIG 27, ECHO 14 | TRIG 4, ECHO 5 |
 | Model servo signal | 18 | 19 |
-| SSD1306 128×64 | SDA 16 | SCL 17, address 0x3C |
+| SSD1306 128×64 | SDA 21 | SCL 22, address 0x3C |
 
 - Use 3.3 V logic on ESP32 inputs and I2C pull-ups. Check IR output levels.
-  Use a level shifter or voltage divider on each standard 5 V HC-SR04 Echo.
+  For both HC-SR04 2020 modules use 3.3 V VCC and common GND. Verify both
+  support 3.3 V supply and 3.3 V ECHO logic before wiring ECHO directly to
+  GPIO 14 (entry) and 5 (exit) without dividers. Never apply 5 V to a GPIO.
+  See [the complete wiring guide](LiveLot-Setup.html) for output and timing checks.
   GPIO 34–39 have no internal pull-ups. The code expects driven active-low
   IR outputs. Open-collector outputs need appropriate external pull-ups.
 - GPIO 5 is a boot strapping pin. If startup fails with the exit Echo attached,
-  power down and check the board pinout before reassigning it. Check 16/17
+  power down and check the board pinout before reassigning it. Check 21/22
   are available on your specific board, especially on PSRAM-equipped modules.
 - Use a separate regulated servo supply sized for both motors' stall current
   at their rated voltage. Join signal grounds. Do not power motors from 3V3.
@@ -71,8 +74,18 @@ pin labels and wiring. GPIO numbers are not physical header positions.
 | Repeat approach and clearance at main exit | Exit arm cycles, main exits +1 |
 | Repeat with B, C and D | Only the selected zone changes |
 
-Check every result in Serial Monitor, OLED and the corresponding dashboard
-counter. Wait at least 1 s between cars at the same beam. Try simultaneous
+The OLED shows only four lines of free bays, from A through D. Main gate
+activity appears in Serial Monitor and the dashboard. Each servo opens on
+the first valid 2-40 cm reading, even on the first approach after boot.
+
+IR inputs are active LOW. Clear each lane for at least 100 ms before the
+next car, then block it for at least 25 ms. Use a half-second pass for testing.
+A beam blocked at startup must clear first. An exit from an empty zone or
+entry into a full zone prints [limit] without logging a false movement.
+If the count appears unchanged, check Serial Monitor for simultaneous entry
+and exit signals from the same zone. Aim the sensors at separate lanes.
+
+Try simultaneous
 movement at two zones. Stop Wi-Fi for 25 s, confirm the stale alert and
 continued local counting, then reconnect and check that queued movements
 arrive once. Verify invalid echoes keep an open arm from closing.

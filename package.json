@@ -12,7 +12,8 @@
     "test": "node --experimental-strip-types --test tests/parking.test.mjs",
     "dev:bridge": "vite --mode bridge",
     "seed:day": "node --experimental-strip-types scripts/seed-day.ts",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "bench:firebase": "node scripts/bench-firebase.mjs"
   },
   "dependencies": {
     "firebase": "^13.5.1",

@@ -1,0 +1,112 @@
+<!doctype html><meta charset="utf-8"><title>LiveLot • 3.3 V ultrasonic wiring and setup</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:auto;background:#ebf1f6;color:#152c43;font:14px/1.43 Arial}section{background:white;width:210mm;min-height:297mm;margin:10px auto;padding:15mm 16mm;break-after:page}section:last-child{break-after:auto}@media print{section{margin:0}body{background:white}}header{font-weight:bold;letter-spacing:1.8px;color:#04796d;border-bottom:2px solid;padding-bottom:10px}h1{font-size:30px;line-height:1.1;margin:20px 0 10px}h2{font-size:18px;margin:17px 0 6px}p{margin:7px 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #d7e3ea;padding:6px 9px}th{background:#16334b;color:white}pre,aside{background:#e3f5f1;border-radius:7px;padding:12px;margin:10px 0}pre{font:13px/1.45 Consolas,monospace;white-space:pre-wrap}aside{background:#fff2d7}a{color:#006b65}li{margin:5px 0}ol,ul{padding-left:21px;margin:6px 0}small{font-size:12px}code{font-weight:bold}
+</style>
+<section><header>LIVELOT &nbsp; / &nbsp; KKTTF • PFI 2 &nbsp; &nbsp; 3.3 V EDITION &nbsp; 01 / 05</header>
+<h1>Start with power and the replacement OLED</h1>
+<p>For a tabletop car model with a classic ESP32 DevKit, eight digital IR modules, two 3.3 V-capable HC-SR04 (2020) sensors, two positional servos and a four-pin SSD1306 I²C 128×64 OLED. Verify the exact module labels and ratings first. Use GPIO numbers, not header positions.</p>
+<aside><b>Before applying power</b> • Unplug USB and all external supplies before each wiring change. Remove any damaged parts. If the previous OLED burned, check for reversed polarity, crossed breadboard rails and shorts. Measure each supply before attaching a module. Stop if anything gets hot or smells burnt.</aside>
+<h2>1 &nbsp; Prepare separate power rails</h2>
+<table><tr><th>Source</th><th>Connect to</th></tr>
+<tr><td>USB data cable</td><td>Laptop → ESP32 USB. Do not also feed the board through VIN, 5V or 3V3.</td></tr>
+<tr><td>ESP32 3V3</td><td>OLED VCC only if the module supports 3.3 V. Keep I²C pull-ups at 3.3 V.</td></tr>
+<tr><td>Regulated sensor power</td><td>Both ultrasonic VCC pins → 3.3 V. Use ESP32 3V3 only within its current budget. Include the OLED and compatible IR modules in the total.</td></tr>
+<tr><td>Regulated servo supply</td><td>Both motors at their rated voltage. Size for combined stall current. Use suitable wiring directly from the supply.</td></tr>
+<tr><td>Common ground</td><td>Join ESP32 GND, OLED GND, all sensor grounds and both external supply negatives. Keep positive rails separate.</td></tr></table>
+<h2>2 &nbsp; Connect the OLED alone</h2>
+<p>Read the silk-screen labels. Pin order differs between displays. Check that GPIO 21 and 22 are available on your board.</p>
+<pre>OLED GND → ESP32 GND           OLED SDA → GPIO 21
+OLED VCC → ESP32 3V3           OLED SCL → GPIO 22</pre>
+<h2>3 &nbsp; Upload the display check</h2>
+<p>In Arduino IDE install <b>esp32 by Espressif Systems</b> through Boards Manager. Install Adafruit SSD1306, Adafruit GFX Library, Adafruit BusIO and ESP32Servo through Library Manager. Select ESP32 Dev Module and the USB COM port.</p>
+<p>Open <code>firmware/KKTTF_DisplayCheck/KKTTF_DisplayCheck.ino</code>. Upload, open Serial Monitor at 115200 baud and press EN. Confirm the screen reads LiveLot, OLED test and I2C 0x3C. If it shows 0x3D, change both address literals in the main Bench.cpp before use. A blank screen despite an I²C response may indicate another controller such as SH1106.</p></section>
+<section><header>LIVELOT &nbsp; / &nbsp; SENSOR WIRING &nbsp; &nbsp; 02 / 05</header>
+<h1>Connect the four parking zones</h1>
+<p>Power off. Each zone has two separate one-way lanes. Mount one IR sensor facing the model car in each lane. Aim them so one car activates only its own lane.</p>
+<h2>4 &nbsp; Wire all eight IR sensors</h2>
+<table><tr><th>Zone</th><th>Entry OUT / DO</th><th>Exit OUT / DO</th></tr>
+<tr><td>A · Front Lot</td><td>GPIO 34</td><td>GPIO 35</td></tr>
+<tr><td>B · West Lot</td><td>GPIO 36 (VP)</td><td>GPIO 39 (VN)</td></tr>
+<tr><td>C · Rear Lot</td><td>GPIO 32</td><td>GPIO 33</td></tr>
+<tr><td>D · East Lot</td><td>GPIO 25</td><td>GPIO 26</td></tr></table>
+<p>For each module connect GND to common ground, VCC to its rated supply and digital OUT to its assigned input. Leave AO disconnected. Verify HIGH when clear and LOW when blocked. Adjust the sensitivity screw if present.</p>
+<aside>All GPIO inputs require 3.3 V logic. Verify OUT with a meter before connecting. For a 5 V output use suitable level conversion. An open-collector output requires a pull-up to 3.3 V with no competing 5 V pull-up. GPIO 34–39 lack internal pull-ups. Unwired inputs can produce false counts.</aside>
+<h2>5 &nbsp; Wire the main entrance and exit ultrasonic sensors</h2>
+<table><tr><th>HC-SR04 pin</th><th>Main entrance</th><th>Main exit</th></tr>
+<tr><td>VCC / GND</td><td>3.3 V / common GND</td><td>3.3 V / common GND</td></tr>
+<tr><td>TRIG</td><td>GPIO 27</td><td>GPIO 4</td></tr>
+<tr><td>ECHO</td><td>Direct → GPIO 14</td><td>Direct → GPIO 5</td></tr></table>
+<h2>6 &nbsp; Check both ECHO outputs before direct wiring</h2>
+<p>The <a href="https://akizukidenshi.com/goodsaffix/hc-sr04_v20.pdf">HC-SR04 2020 manual</a> lists 3–5.5 V supply. Confirm both modules support 3.3 V power and GPIO mode. Leave ECHO disconnected until the supplier confirms 3.3 V logic or an oscilloscope shows safe pulse peaks with TRIG active. A meter can miss short pulses.</p>
+<pre>Both VCC → 3V3                 Both GND → common GND
+Entry TRIG ← GPIO 27           Entry ECHO → GPIO 14
+Exit  TRIG ← GPIO 4            Exit  ECHO → GPIO 5</pre>
+<p>Power off before connecting. No dividers for verified 3.3 V outputs. Never use a 5 V ECHO directly. <a href="https://docs.espressif.com/projects/esp-faq/en/latest/esp-faq-en-master.pdf">ESP32 GPIO limit is 3.6 V</a>. GPIO 5 is a boot strap pin. If startup fails, power off and isolate exit ECHO.</p>
+<p>Timing check • The manual lists 200 ms per measurement. Both sketches alternate entry and exit triggers at least 100 ms apart. Each sensor measures at most five times per second (200 ms minimum).</p>
+</section>
+<section><header>LIVELOT &nbsp; / &nbsp; GATE AND LOCAL TEST &nbsp; &nbsp; 03 / 05</header>
+<h1>Test the motors and parking counters</h1>
+<h2>7 &nbsp; Connect the two positional servos</h2>
+<p>Power off. Remove the horns or barriers for the first test. Verify wire functions against the servo datasheet. Colours below are common examples.</p>
+<table><tr><th>Servo lead</th><th>Entrance</th><th>Exit</th></tr>
+<tr><td>Signal · orange/yellow</td><td>GPIO 18</td><td>GPIO 19</td></tr>
+<tr><td>Power · red</td><td colspan="2">External positive supply at the servo rating</td></tr>
+<tr><td>Ground · brown/black</td><td colspan="2">External negative joined to ESP32 GND</td></tr></table>
+<p>Confirm 3.3 V signal compatibility. Do not run the servos from ESP32 3V3. The sketch uses 50 Hz, a 500–2400 µs pulse range and 0° closed / 90° open. Check these against your specific motor before enabling power. Stop if a motor binds, buzzes or stalls.</p>
+<aside><b>Tabletop demonstration only.</b> A single ultrasonic reading cannot establish clearance beneath a moving barrier. Keep hands clear. Do not use this circuit to control a real vehicle gate.</aside>
+<h2>8 &nbsp; Upload the combined firmware</h2>
+<p>Open <code>firmware/KKTTF_Bench/KKTTF_Bench.ino</code> with Bench.cpp beside it. For offline testing leave PARKING_WIFI and PARKING_HOST empty in this folder’s secrets.h. Save any existing settings privately first. Clear all lanes and start with an empty model. Upload and open Serial Monitor at 115200 baud.</p>
+<pre>A: 30 free     B: 30 free     C: 30 free     D: 30 free</pre>
+<p>The OLED uses four rows. All counts reset to empty when the ESP32 restarts. Never interpret the initial 120 free as a physical measurement of an occupied lot.</p>
+<h2>9 &nbsp; Check each lane</h2>
+<ol><li>Leave the beam clear for at least 100 ms. Block A entrance for half a second. A should show 29 free. Holding it should count once.</li>
+<li>Clear the beam. Block A exit and release. A should return to 30 free. Repeat for B, C and D. An exit while empty or entry while full is ignored.</li>
+<li>Place a stable background beyond 60 cm within usable Echo range. Approach within 40 cm. The first valid 2–40 cm reading opens that lane’s servo. Check GPIO 18 for entry and 19 for exit in Serial Monitor. Three clear readings at 60 cm or farther and at least 3 seconds open allow it to close. Missing Echo keeps an open arm open.</li>
+<li>Repeat with the other ultrasonic sensor. These cycles log main gate activity. Only zone IR crossings change available bays. Power off before fitting lightweight arms and checking travel.</li></ol>
+</section>
+<section><header>LIVELOT &nbsp; / &nbsp; FIREBASE AND WEB APP &nbsp; &nbsp; 04 / 05</header>
+<h1>Connect the board to LiveLot</h1>
+<p>The ESP32 sends a JSON packet to the laptop. The Node.js bridge updates Firebase Realtime Database. The dashboard reads the hardware test path. Keep the laptop awake and the bridge running. This setup is separate from the regular site and the demo snapshot.</p>
+<h2>10 &nbsp; Start the service</h2>
+<p>Use a trusted private Wi-Fi network with 2.4 GHz support and communication between devices. Avoid public or isolated guest Wi-Fi. The bridge uses unauthenticated HTTP. Never expose port 8090 to the internet. Open PowerShell on your laptop.</p>
+<pre>cd C:\Users\User\Downloads\original-parking
+node -v
+npm.cmd run bench:firebase</pre>
+<p>Use Node 24 as tested on this laptop. If dependencies are missing, run <code>npm.cmd ci</code> in the folder with package-lock.json before restarting. Keep the terminal open. Note the Wi-Fi IPv4 address and the Local URL printed by Vite. Ignore virtual network adapters.</p>
+<h2>11 &nbsp; Configure the OLED firmware</h2>
+<p>Edit <code>firmware/KKTTF_Bench/secrets.h</code>. If missing, copy secrets.example.h to secrets.h in that folder. Replace all three placeholders. Never commit the password or share this file.</p>
+<pre>#pragma once
+#define PARKING_WIFI "YOUR_NETWORK_NAME"
+#define PARKING_PASSWORD "YOUR_NETWORK_PASSWORD"
+#define PARKING_HOST "YOUR_LAPTOP_WIFI_IPV4"</pre>
+<p>For PARKING_HOST use digits and dots only. Do not include http, a port, localhost or 127.0.0.1. The firmware adds port 8090. Recheck this address whenever you change networks. Save, reopen KKTTF_Bench.ino and upload again with all lanes clear.</p>
+<h2>12 &nbsp; Confirm the connection in order</h2>
+<ol><li><b>ESP32</b> • Serial Monitor reports [bridge] HTTP 200. This confirms laptop receipt only.</li>
+<li><b>Laptop</b> • Open <a href="http://127.0.0.1:8090/api/state">http://127.0.0.1:8090/api/state</a>. Check online is true and lastSeen advances. Read the four zone counts.</li>
+<li><b>Firebase</b> • PowerShell reports [Firebase] synced. In <a href="https://console.firebase.google.com/project/hostel-parking-f11f3/database">Firebase Console</a> select hostel-parking-f11f3 → Realtime Database → Data. Check the paths on page 5.</li>
+<li><b>Dashboard</b> • Open the Local URL from this run, often http://127.0.0.1:5173/. Ports 4173 and 4174 belong to other modes. Open Gate Dashboard. Trigger A entry and compare OLED, Firebase and dashboard. Allow several seconds for refresh.</li></ol>
+</section>
+<section><header>LIVELOT &nbsp; / &nbsp; VERIFICATION &nbsp; &nbsp; 05 / 05</header>
+<h1>Check the complete system</h1>
+<h2>13 &nbsp; Compare the four readings</h2>
+<pre>Live snapshot    /gate_events/hardware_test/kkttf-pfi2
+Hourly results   /ai_forecast/hardware_test/kkttf-pfi2/&lt;targetAt&gt;</pre>
+<table><tr><th>Starting empty</th><th>OLED A free</th><th>Firebase A occupied</th><th>Total free</th></tr>
+<tr><td>Before entry</td><td>30</td><td>0</td><td>120</td></tr>
+<tr><td>A entrance</td><td>29</td><td>1</td><td>119</td></tr>
+<tr><td>A exit</td><td>30</td><td>0</td><td>120</td></tr></table>
+<p>The bridge checks the first fresh A–D reading each hour in Malaysia time. It saves one record for the next hour. Supported start hours are 08:00–22:00. Overnight or unusual occupancy, including an empty model, may give a status without a prediction. The model was trained on external data and campus accuracy is unverified. No Jupyter session is needed.</p>
+<h2>14 &nbsp; Optional CSV recording</h2>
+<p>In a second PowerShell window run the following. Leave the first window open.</p>
+<pre>cd C:\Users\User\Downloads\original-parking
+node scripts/record-esp32.mjs</pre>
+<p>Fresh readings are recorded once per minute under C:\Users\User\LiveLot-recordings. Stop both commands with Ctrl+C when finished. Disconnect power before rewiring.</p>
+<h2>Troubleshooting</h2>
+<table><tr><th>Symptom</th><th>Check first</th></tr>
+<tr><td>Blank OLED</td><td>Power off. Check GND/VCC order, controller, pin labels and address with the isolated test.</td></tr>
+<tr><td>Wrong count</td><td>Verify active LOW, lane alignment and a clear start. Look for blocked inputs or simultaneous entry and exit.</td></tr>
+<tr><td>Resets when moving</td><td>Disconnect power and inspect servo supply capacity, ground return and mechanical stops.</td></tr>
+<tr><td>Wi-Fi retry / HTTP -1</td><td>Check credentials, laptop IP, port 8090 and client isolation. Allow only the private network if needed. Keep the firewall enabled.</td></tr>
+<tr><td>Firebase 401 or 403</td><td>Check authorized access to the affected path. Keep rules restricted. Use npm.cmd run bench for local testing instead.</td></tr></table>
+<p><small>References &nbsp; <a href="https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html">Espressif DevKitC</a> · <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html">GPIO</a> · <a href="https://learn.adafruit.com/distance-measurement-ultrasound-hcsr04?view=all">HC-SR04</a> · <a href="https://learn.adafruit.com/using-servos-with-circuitpython/hardware">Servo power</a> · <a href="https://firebase.google.com/docs/database/security">Firebase rules</a></small></p>
+</section>
